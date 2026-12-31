@@ -2757,6 +2757,42 @@ local function surveiller()
   end
 end
 
+---------------------------------------------------------------- la blague, sur n'importe quel écran
+-- L'écran est photographié avant et remis exactement après, quelle que soit l'application.
+local finBlague = -10
+local function jouerBlague()
+  V.blague = nil
+  if computer.uptime() - finBlague < 5 then return end
+  V.enBlague = true
+  if V.mode == "alerte" then fermerAlerte() end
+  local g = gpu()
+  local ok, allume = pcall(component.invoke, g.getScreen(), "isOn")
+  local eteint = ok and allume == false
+  local fg, fp, bg, bp
+  if g.getForeground then fg, fp = g.getForeground() bg, bp = g.getBackground() end
+  local w, h = g.getResolution()
+  local actif, photo = 0, nil
+  if g.allocateBuffer then
+    actif = g.getActiveBuffer()
+    local bon, b = pcall(g.allocateBuffer, w, h)
+    if bon and b then g.bitblt(b, 1, 1, w, h, 0, 1, 1) photo = b end
+    g.setActiveBuffer(0)
+  end
+  ecranAllume()
+  g.setResolution(160, 50)
+  pcall(V.lancerBlague)
+  g.setResolution(w, h)
+  if photo then
+    g.bitblt(0, 1, 1, w, h, photo, 1, 1)
+    g.freeBuffer(photo)
+    g.setActiveBuffer(actif)
+  end
+  V.aRedessiner = true                              -- le bureau se redessine
+  if fg then g.setForeground(fg, fp) g.setBackground(bg, bp) end
+  if eteint then pcall(component.invoke, g.getScreen(), "turnOff") end
+  V.enBlague, V.blague, finBlague, dernierDessin = nil, nil, computer.uptime(), 0
+end
+
 ---------------------------------------------------------------- le filtre des signaux
 local SAISIES = {touch=true, drag=true, drop=true, scroll=true, key_down=true, key_up=true, clipboard=true, interrupted=true}
 -- la liste des claviers est lente à demander : on la garde 30 secondes
@@ -2787,6 +2823,7 @@ local function traiter(s)
   if V.mode == "arret" then return SAISIES[s[1]] end
   surveiller()
   local nom = s[1]
+  if V.blague and not V.enBlague and V.lancerBlague then jouerBlague() end
   if V.mode == "verrou" then
     if computer.uptime() - dernierDessin >= 1 then
       dernierDessin = computer.uptime()
@@ -2965,7 +3002,8 @@ function B.restaurer(cfg, lumieres)
     local br = proxy("br_reactor")
     if br and e.reacteur then essayer(br.setActive, true) end
     local sg = proxy("stargate")
-    if sg and e.porte then
+    local st0 = sg and essayer(sg.getGateStatus)     -- un appel est arrivé : on ne touche plus à la porte
+    if sg and e.porte and st0 ~= "open" and st0 ~= "unstable" and st0 ~= "incoming" then
       for _=1,20 do                                  -- efface l'adresse bidon
         local st = essayer(sg.getGateStatus)
         if st == "open" or st == "unstable" or st == "incoming" then break end
@@ -3040,6 +3078,9 @@ function B.lancer(cfg, securite, lumieres)
     local lum, fermeIris, symbole, prochainIris, prochainSymbole = nil, false, 0, debut + 2, debut + 1
     local adresse = {}
     while computer.uptime() - debut < DUREE do
+      if e.porte and proxy("stargate") and essayer(component.stargate.getGateStatus) == "incoming" then
+        break                                       -- appel entrant : la porte redevient prioritaire
+      end
       local t = computer.uptime()
       image(g)
       local allume = math.floor((t - debut)/5) % 2 == 1     -- 5 s éteintes, 5 s allumées
@@ -3048,7 +3089,7 @@ function B.lancer(cfg, securite, lumieres)
       if sg and t >= prochainIris and e.iris then
         prochainIris = t + 6
         local st = essayer(sg.getGateStatus)
-        if st ~= "open" then fermeIris = not fermeIris iris(sg, fermeIris) end
+        if st == "idle" then fermeIris = not fermeIris iris(sg, fermeIris) end
       end
       if sg and t >= prochainSymbole then
         prochainSymbole = t + 1.5
@@ -3394,12 +3435,22 @@ local function envoyer()
 end
 
 local function recevoir(_, _, _, port, _, marque, genre, id, action)
-  if port ~= PORT or marque ~= MARQUE or genre ~= "ordre" then return end
+  if port ~= PORT or marque ~= MARQUE then return end
+  if genre == "blague" then if R.surBlague then R.surBlague() end return end
+  if genre ~= "ordre" then return end
   local m = MACHINES[id]
   if m and presente(m) then
     pcall(m.commander, action)
     pcall(envoyer)
   end
+end
+
+-- la blague part sur tous les ordinateurs de la base en même temps
+function R.diffuserBlague()
+  if not component.isAvailable("modem") then return end
+  local modem = component.modem
+  if modem.isWireless() then modem.setStrength(400) end
+  pcall(modem.broadcast, PORT, MARQUE, "blague")
 end
 
 -- démarre dès qu'il y a une carte réseau : la machine peut être installée ensuite
@@ -4298,8 +4349,9 @@ local function parametres()
     L.ctext(39, 82, 24, "Créé et développé par LeMisterart assisté par IA Claude", NOIR, GR)
     btn(52, 29, 24, 3, "Modifier", function()
       props = false
-      require("misterart_blague").lancer(cfg, securite, remettreLumieres)
-      package.loaded["misterart_blague"] = nil
+      reseau.diffuserBlague()                       -- tous les autres ordinateurs
+      if securite.installer() then securite.blague = true
+      else securite.lancerBlague() end
       L.invalidate()
       dernier = computer.uptime()
     end)
@@ -4372,6 +4424,11 @@ if term.setCursorBlink then term.setCursorBlink(false) end
 local function main()
   securite.bip = cfg.bip
   securite.installer()
+  securite.lancerBlague = function()
+    require("misterart_blague").lancer(cfg, securite, remettreLumieres)
+    package.loaded["misterart_blague"] = nil
+  end
+  reseau.surBlague = function() securite.blague = true end
   pcall(reseau.demarrer)          -- envoie l'état de la machine au Centre de contrôle
   -- blague interrompue par une coupure : on remet tout en place
   local coupee = io.open("/etc/misterart_blague", "r")
