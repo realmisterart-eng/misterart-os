@@ -3147,6 +3147,7 @@ return B
 -- Envoie l'état de la machine reliée à cet ordinateur vers le Centre de contrôle
 -- et exécute ses ordres. Tourne en arrière-plan tant que Misterart OS est ouvert.
 local component = require("component")
+local computer = require("computer")
 local event = require("event")
 local serialization = require("serialization")
 
@@ -3448,11 +3449,30 @@ local function presente(m)
   return component.isAvailable(m.composant)
 end
 
-local function envoyer()
+-- La porte est lente à interroger : on ne la relit que toutes les 10 s, ou quand elle
+-- signale un changement, et on n'envoie que toutes les 4 à 6 s. Son écran reste réactif.
+local porteLue, porteRelue, porteEnvoyee, porteChangee = nil, -100, -100, true
+local SIGNAUX = {"stargate_open", "stargate_close", "stargate_incoming_wormhole", "stargate_wormhole_closed_fully", "stargate_failed"}
+local function changement() porteChangee = true end
+
+local function envoyer(maintenant)
   if not component.isAvailable("modem") then return end
   for id,m in pairs(MACHINES) do
     if presente(m) then
-      pcall(function() component.modem.broadcast(PORT, MARQUE, "etat", id, serialization.serialize(m.etat())) end)
+      pcall(function()
+        local etat
+        if id == "porte" then
+          local t, urgent = computer.uptime(), maintenant or porteChangee
+          if not urgent and t - porteEnvoyee < 4 then return end
+          if urgent or t - porteRelue >= 10 then
+            porteLue, porteRelue, porteChangee = serialization.serialize(m.etat()), t, false
+          end
+          etat, porteEnvoyee = porteLue, t
+        else
+          etat = serialization.serialize(m.etat())
+        end
+        component.modem.broadcast(PORT, MARQUE, "etat", id, etat)
+      end)
     end
   end
 end
@@ -3465,7 +3485,7 @@ local function recevoir(_, _, emetteur, port, _, marque, genre, id, action)
   local m = MACHINES[id]
   if m and presente(m) then
     pcall(m.commander, action)
-    pcall(envoyer)
+    pcall(envoyer, true)
   end
 end
 
@@ -3507,6 +3527,7 @@ function R.demarrer()
   if modem.isWireless() then modem.setStrength(400) end
   event.listen("modem_message", recevoir)
   event.listen("shutdown", couperComp)
+  for _,n in ipairs(SIGNAUX) do event.listen(n, changement) end
   surveillance = event.timer(0.5, function() pcall(reglerComp) end, math.huge)
   minuterie = event.timer(2, function() pcall(envoyer) end, math.huge)
 end
@@ -3517,6 +3538,7 @@ function R.arreter()
   event.ignore("modem_message", recevoir)
   event.cancel(surveillance)
   event.ignore("shutdown", couperComp)
+  for _,n in ipairs(SIGNAUX) do event.ignore(n, changement) end
   pcall(couperComp)
   minuterie = nil
 end
