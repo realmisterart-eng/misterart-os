@@ -3188,14 +3188,18 @@ local function commanderPorte(action)
   end
 end
 
----------------------------------------------------------------- éclairage
--- R.lumiere : changements en attente pour l'application Éclairage (si elle est ouverte)
-local BASE = "/etc/base.cfg"
+---------------------------------------------------------------- éclairage et lampes arc
+-- R.lumiere / R.arc : changements en attente pour l'application (si elle est ouverte)
+local ECLAIRAGE = {fichier="/etc/base.cfg", app="eclairage", attente="lumiere", ouverte="eclairageOuvert",
+  nom="Pièce ", un=" pièce allumée", plusieurs=" pièces allumées", defaut=false, signal=255, repos=0}
+-- une lampe arc est INVERSÉE : sans signal elle est allumée
+local ARC = {fichier="/etc/arc.cfg", app="arc", attente="arc", ouverte="arcOuvert",
+  nom="Lampe ", un=" lampe allumée", plusieurs=" lampes allumées", defaut=true, signal=0, repos=255}
 
-local function base()
+local function reglagesLampes(k)
   local b = {base=require("misterart_reglages").lire().base, names={}, on={}}
   local t
-  local f = io.open(BASE, "r")
+  local f = io.open(k.fichier, "r")
   if f then
     local ok, v = pcall(serialization.unserialize, f:read("*a"))
     f:close()
@@ -3203,30 +3207,32 @@ local function base()
   end
   if t and type(t.base) == "string" then b.base = t.base end
   for i=1,16 do
-    b.names[i] = t and t.names and type(t.names[i]) == "string" and t.names[i] or "Pièce "..i
-    b.on[i] = (t and t.on and t.on[i]) == true
+    b.names[i] = t and t.names and type(t.names[i]) == "string" and t.names[i] or k.nom..i
+    local v = t and t.on and t.on[i]
+    if type(v) ~= "boolean" then v = k.defaut end
+    b.on[i] = v
   end
   return b
 end
 
-local function etatEclairage()
+local function etatLampes(k)
   if not component.redstone.setBundledOutput then
     return {etat="Ne répond pas", niveau="alerte", info="Redstone de niveau 2 requise"}
   end
-  local b, n, pieces = base(), 0, {}
+  local b, n, pieces = reglagesLampes(k), 0, {}
   for i=1,16 do
     if b.on[i] then n = n + 1 end
     pieces[i] = {nom=b.names[i], on=b.on[i]}
   end
   return {
-    etat = n == 0 and "Tout éteint" or n..(n > 1 and " pièces allumées" or " pièce allumée"),
+    etat = n == 0 and "Tout éteint" or n..(n > 1 and k.plusieurs or k.un),
     niveau = n > 0 and "ok" or "eteint", info = n.." sur 16", pieces = pieces,
     actions = {{"Tout allumer", "tout_on"}, {"Tout éteindre", "tout_off"}},
   }
 end
 
 -- codes : tout_on, tout_off, on:3, off:3
-local function commanderEclairage(action)
+local function commanderLampes(k, action)
   local changes = {}
   if action == "tout_on" or action == "tout_off" then
     for i=1,16 do changes[i] = action == "tout_on" end
@@ -3236,16 +3242,28 @@ local function commanderEclairage(action)
     if (mot ~= "on" and mot ~= "off") or not i or i < 1 or i > 16 then return end
     changes[i] = mot == "on"
   end
-  local b = base()
-  R.lumiere = R.lumiere or {}
-  for i,on in pairs(changes) do b.on[i] = on R.lumiere[i] = on end
-  local f = io.open(BASE, "w")
+  local b = reglagesLampes(k)
+  R[k.attente] = R[k.attente] or {}
+  for i,on in pairs(changes) do b.on[i] = on R[k.attente][i] = on end
+  local f = io.open(k.fichier, "w")
   if f then f:write(serialization.serialize(b)) f:close() end
-  if R.eclairageOuvert then return end      -- l'application envoie elle-même le signal
+  if R[k.ouverte] then return end      -- l'application envoie elle-même le signal
   local values = {}
-  for i=1,16 do values[i-1] = b.on[i] and 255 or 0 end
+  for i=1,16 do values[i-1] = b.on[i] and k.signal or k.repos end
   local reglages = require("misterart_reglages")
-  reglages.envoyer(component.redstone, reglages.lire().faces.eclairage, values)
+  reglages.envoyer(component.redstone, reglages.lire().faces[k.app], values)
+end
+
+-- ordinateur des lampes : application installée et redstone, sans réacteur ni porte
+local function lampes(k)
+  return {
+    etat = function() return etatLampes(k) end,
+    commander = function(action) commanderLampes(k, action) end,
+    presente = function()
+      return component.isAvailable("redstone") and not component.isAvailable("br_reactor")
+        and not component.isAvailable("stargate") and require("misterart_reglages").lire().installees[k.app] == true
+    end,
+  }
 end
 
 ---------------------------------------------------------------- envoi et réception
@@ -3253,11 +3271,8 @@ local MACHINES = {
   reacteur = {composant="br_reactor", etat=etatReacteur,
     commander=function(action) if action == "marche" or action == "arret" then commander(action == "marche") end end},
   porte = {composant="stargate", etat=etatPorte, commander=commanderPorte},
-  -- ordinateur de l'éclairage : application « Éclairage » installée et redstone, sans réacteur ni porte
-  eclairage = {etat=etatEclairage, commander=commanderEclairage, presente=function()
-    return component.isAvailable("redstone") and not component.isAvailable("br_reactor")
-      and not component.isAvailable("stargate") and require("misterart_reglages").lire().installees.eclairage == true
-  end},
+  eclairage = lampes(ECLAIRAGE),
+  arc = lampes(ARC),
 }
 
 local function presente(m)
@@ -5219,6 +5234,11 @@ local lastRead = -10
 local function main()
   while running do
     if computer.uptime() - lastRead >= 1 then lastRead = computer.uptime() readReactor() end
+    local reseau = package.loaded.misterart_reseau
+    if reseau and reseau.arc then                -- ordre du Centre de contrôle
+      for i,on in pairs(reseau.arc) do setRoom(i, on) end
+      reseau.arc = nil
+    end
     tick()
     apply()
     draw()
@@ -5236,7 +5256,10 @@ local function main()
   end
 end
 
+local reseau = package.loaded.misterart_reseau
+if reseau then reseau.arc, reseau.arcOuvert = nil, true end
 local ok, err = xpcall(main, debug.traceback)
+if reseau then reseau.arcOuvert = false end
 gpu.setBackground(0x000000)
 gpu.setForeground(0xFFFFFF)
 gpu.setResolution(oldW, oldH)
@@ -6798,7 +6821,7 @@ local function recevoir(e)
       end
     end
   end
-  if e[8] == "eclairage" and type(t.pieces) == "table" then
+  if (e[8] == "eclairage" or e[8] == "arc") and type(t.pieces) == "table" then
     d.pieces = {}
     for i=1,16 do
       local p = type(t.pieces[i]) == "table" and t.pieces[i] or {}
@@ -6879,6 +6902,36 @@ local function pieces(d)
   if b then relief(105, 38, 49, 3, GR, "☾ TOUT ÉTEINDRE", function() ordre("eclairage", b) end) end
 end
 
+-- lampes arc : style « centrale » avec disjoncteurs, pour ne pas les confondre avec l'éclairage
+local NUIT, NOIRCI, JAUNE = 0x2D2D2D, 0x141414, 0xFFDB00
+
+local function disjoncteurs(d)
+  L.fill(52, 4, 105, 39, NUIT)
+  for x=52,156 do
+    local c = ((x-52)//2) % 2 == 0 and JAUNE or NOIRCI
+    L.fill(x, 4, 1, 1, c) L.fill(x, 42, 1, 1, c)
+  end
+  icone.petite("arc", 56, 5, NUIT)
+  L.text(71, 6, "LAMPES ARC", JAUNE, NUIT)
+  L.text(71, 9, "Clique sur un disjoncteur pour allumer ou éteindre", CLAIR, NUIT)
+  for i,p in ipairs(d.pieces) do
+    local x, y = 55 + ((i-1)%4)*25, 13 + ((i-1)//4)*6
+    L.fill(x, y, 24, 5, NOIRCI)
+    L.fill(x+1, y, 2, 5, FILS[i][2])
+    L.ctext(x+3, 15, y+1, unicode.sub(p.nom, 1, 15), BLANC, NOIRCI)
+    L.ctext(x+3, 15, y+2, "fil "..FILS[i][1], 0xA5A5A5, NOIRCI)
+    L.ctext(x+3, 15, y+3, p.on and "● ALLUMÉE" or "COUPÉE", p.on and 0x66FF40 or 0xFF4940, NOIRCI)
+    L.fill(x+18, y, 5, 5, 0x4B4B4B)
+    local ky, c = p.on and y or y+3, p.on and 0xE6E6E6 or 0xCC2400
+    L.fill(x+18, ky, 5, 2, c)
+    L.text(x+20, p.on and ky or ky+1, p.on and "I" or "O", p.on and NOIR or BLANC, c)
+    L.zone(x, y, 24, 5, function() ordre("arc", {p.nom, (p.on and "off:" or "on:")..i}) end)
+  end
+  local a, b = d.actions[1], d.actions[2]
+  if a then relief(55, 38, 49, 3, 0x009240, "TOUT ALLUMER", function() ordre("arc", a) end, BLANC) end
+  if b then relief(105, 38, 49, 3, 0x990000, "TOUT ÉTEINDRE", function() ordre("arc", b) end, BLANC) end
+end
+
 local function detail()
   L.fill(3, 4, 46, 39, BLANC)
   for i,m in ipairs(MACHINES) do
@@ -6897,7 +6950,9 @@ local function detail()
   icone.petite(m.id, 56, 5, CLAIR)
   L.text(71, 6, m.nom, NOIR, CLAIR)
   L.text(71, 8, "● "..nom, couleur, CLAIR)
-  if d and d.pieces then
+  if d and d.pieces and m.id == "arc" then
+    disjoncteurs(d)
+  elseif d and d.pieces then
     pieces(d)
   elseif d then
     for i,v in ipairs(d.valeurs) do
