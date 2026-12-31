@@ -3152,6 +3152,9 @@ local event = require("event")
 local serialization = require("serialization")
 
 local PORT, MARQUE, CONFIG = 4210, "MOS1", "/etc/reacteur.cfg"
+-- les états partent sur un port à part, ouvert seulement par le central : les autres
+-- ordinateurs ne les reçoivent plus et leurs clics ne font plus la queue
+local PORT_ETAT = 4211
 local R = {}                              -- R.ordre : ordre en attente pour l'application Réacteur
 local minuterie, maxProduit, surveillance = nil, 1, nil
 
@@ -3471,7 +3474,7 @@ local function envoyer(maintenant)
         else
           etat = serialization.serialize(m.etat())
         end
-        component.modem.broadcast(PORT, MARQUE, "etat", id, etat)
+        component.modem.broadcast(PORT_ETAT, MARQUE, "etat", id, etat)
       end)
     end
   end
@@ -7142,7 +7145,7 @@ local L = require("misterart_lib")
 local icone = require("misterart_icones")
 
 local gpu = component.gpu
-local PORT, MARQUE = 4210, "MOS1"
+local PORT, PORT_ETAT, MARQUE = 4210, 4211, "MOS1"
 local DELAI = 10                     -- secondes sans nouvelles avant « Pas de réponse »
 local FOND, NAVY, GR, CLAIR, FONCE = 0x006D80, 0x000080, 0xC3C3C3, 0xD2D2D2, 0x787878
 local BLANC, NOIR, SELECTION = 0xFFFFFF, 0x000000, 0xCCDBFF
@@ -7161,6 +7164,7 @@ local modem = component.isAvailable("modem") and component.modem or nil
 local sansFil = modem and modem.isWireless()
 if modem then
   modem.open(PORT)
+  modem.open(PORT_ETAT)
   if sansFil then modem.setStrength(400) end
 end
 
@@ -7171,7 +7175,7 @@ end
 
 -- on ne garde que ce qui est attendu : un message mal formé ne doit rien casser
 local function recevoir(e)
-  if e[4] ~= PORT or e[6] ~= MARQUE or e[7] ~= "etat" or not parId[e[8]] or type(e[9]) ~= "string" then return end
+  if (e[4] ~= PORT_ETAT and e[4] ~= PORT) or e[6] ~= MARQUE or e[7] ~= "etat" or not parId[e[8]] or type(e[9]) ~= "string" then return end
   local ok, t = pcall(serialization.unserialize, e[9])
   if not ok or type(t) ~= "table" then return end
   local d = {adresse=e[3], t=computer.uptime(), etat=texte(t.etat, 24) or "Connecté",
@@ -11810,7 +11814,7 @@ local status, err = xpcall(function()
         end
       end
       freeMemoryPercent = tostring(math.floor((computer.freeMemory()/computer.totalMemory())*100)).."%"
-      os.sleep()
+      os.sleep(0.1)          -- traite TOUS les signaux en attente (clics, réseau), pas un seul par tour
     end
   end)
 
