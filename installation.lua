@@ -3088,7 +3088,7 @@ local serialization = require("serialization")
 
 local PORT, MARQUE, CONFIG = 4210, "MOS1", "/etc/reacteur.cfg"
 local R = {}                              -- R.ordre : ordre en attente pour l'application Réacteur
-local minuterie, maxProduit = nil, 1
+local minuterie, maxProduit, surveillance = nil, 1, nil
 
 local function reglages()
   local f = io.open(CONFIG, "r")
@@ -3266,6 +3266,109 @@ local function lampes(k)
   }
 end
 
+---------------------------------------------------------------- compresseur
+-- Application ouverte : c'est elle qui règle (R.compOuvert, ordres dans R.compresseur).
+-- Application fermée : la surveillance continue ici, avec les mêmes coupures de sécurité.
+local COMP, MAXI = "/etc/compresseur.cfg", 4.9
+R.comp = {marche=false, fond=false, surchauffe=false}
+
+local function reglagesComp()
+  local cfg = {auto=true, arret=4.5, relance=3.5, volume=0, alarme=true, seuil=40, chaleur=100}
+  local f = io.open(COMP, "r")
+  if f then
+    local ok, t = pcall(serialization.unserialize, f:read("*a"))
+    f:close()
+    if ok and type(t) == "table" then for k,v in pairs(t) do if type(v) == type(cfg[k]) then cfg[k] = v end end end
+  end
+  return cfg
+end
+
+local function mesures()                  -- pression en bar, température en °C
+  local adresse
+  for a, genre in component.list() do
+    local ok, m = pcall(component.methods, a)
+    if ok and m and m.getPressure ~= nil then
+      adresse = a
+      if genre:find("compressor") then break end
+    end
+  end
+  if not adresse then return nil end
+  local ok, p = pcall(component.invoke, adresse, "getPressure")
+  local ok2, t = pcall(component.invoke, adresse, "getTemperature")
+  return ok and type(p) == "number" and p or nil, ok2 and type(t) == "number" and t - 273.15 or nil
+end
+
+local function sortie(on)
+  if not component.isAvailable("redstone") then return end
+  local face = require("misterart_reglages").lire().faces.compresseur
+  if face >= 0 then pcall(component.redstone.setOutput, face, on and 15 or 0)
+  else for side=0,5 do pcall(component.redstone.setOutput, side, on and 15 or 0) end end
+end
+
+local function presenteComp()
+  return component.isAvailable("redstone") and not component.isAvailable("stargate")
+    and require("misterart_reglages").lire().installees.compresseur == true
+end
+
+local function blagueEnCours()
+  local f = io.open("/etc/misterart_blague", "r")
+  if f then f:close() return true end
+  return false
+end
+
+local function reglerComp()
+  if R.compOuvert or not presenteComp() or blagueEnCours() then return end
+  local cfg, s = reglagesComp(), R.comp
+  local p, t = mesures()
+  if t and t >= cfg.chaleur then s.surchauffe = true
+  elseif s.surchauffe and (not t or t < cfg.chaleur - 10) then s.surchauffe = false end
+  if not p or p >= MAXI then s.marche, s.fond = false, false     -- sans mesure, on coupe
+  elseif s.fond then
+    s.marche = true
+    if p >= cfg.arret then s.marche, s.fond = false, false end
+  elseif cfg.auto then
+    if p < cfg.relance then s.marche = true elseif p >= cfg.arret then s.marche = false end
+  end
+  if s.surchauffe then s.marche, s.fond = false, false end
+  sortie(s.marche)
+end
+
+local function virgule(v) return (string.format("%.1f", v):gsub("%.", ",")) end
+
+local function etatComp()
+  local cfg, s = reglagesComp(), R.comp
+  local p, t = mesures()
+  if not p then return {etat="Ne répond pas", niveau="alerte", info="Vérifier l'adaptateur"} end
+  local etat, niveau = s.marche and "En marche" or "À l'arrêt", s.marche and "ok" or "arret"
+  if s.surchauffe then etat, niveau = "Surchauffe", "alerte" end
+  return {
+    etat = etat, niveau = niveau, info = "Pression : "..virgule(p).." bar",
+    actions = {s.marche and {"Arrêter", "arret"} or {"Démarrer", "marche"}},
+    comp = {pression=p, temperature=t, auto=cfg.auto, fond=s.fond, volume=cfg.volume,
+      arret=cfg.arret, relance=cfg.relance, maxi=MAXI},
+  }
+end
+
+local ORDRES = {marche=true, arret=true, auto=true, fond=true}
+local function commanderComp(action)
+  if not ORDRES[action] then return end
+  if R.compOuvert then R.compresseur = action return end
+  local cfg, s = reglagesComp(), R.comp
+  local p = mesures()
+  if action == "marche" then cfg.auto, s.fond, s.marche = false, false, p ~= nil and p < MAXI
+  elseif action == "arret" then cfg.auto, s.fond, s.marche = false, false, false
+  elseif action == "auto" then cfg.auto, s.fond = not cfg.auto, false
+  else s.fond = not s.fond and p ~= nil and p < cfg.arret end
+  local f = io.open(COMP, "w")
+  if f then f:write(serialization.serialize(cfg)) f:close() end
+  reglerComp()
+end
+
+-- extinction ou sortie de Misterart OS : le compresseur ne reste jamais sans surveillance
+local function couperComp()
+  if presenteComp() then R.comp.marche, R.comp.fond = false, false sortie(false) end
+end
+
 ---------------------------------------------------------------- envoi et réception
 local MACHINES = {
   reacteur = {composant="br_reactor", etat=etatReacteur,
@@ -3273,6 +3376,7 @@ local MACHINES = {
   porte = {composant="stargate", etat=etatPorte, commander=commanderPorte},
   eclairage = lampes(ECLAIRAGE),
   arc = lampes(ARC),
+  compresseur = {etat=etatComp, commander=commanderComp, presente=presenteComp},
 }
 
 local function presente(m)
@@ -3305,6 +3409,8 @@ function R.demarrer()
   modem.open(PORT)
   if modem.isWireless() then modem.setStrength(400) end
   event.listen("modem_message", recevoir)
+  event.listen("shutdown", couperComp)
+  surveillance = event.timer(0.5, function() pcall(reglerComp) end, math.huge)
   minuterie = event.timer(2, function() pcall(envoyer) end, math.huge)
 end
 
@@ -3312,6 +3418,9 @@ function R.arreter()
   if not minuterie then return end
   event.cancel(minuterie)
   event.ignore("modem_message", recevoir)
+  event.cancel(surveillance)
+  event.ignore("shutdown", couperComp)
+  pcall(couperComp)
   minuterie = nil
 end
 
@@ -6661,7 +6770,7 @@ local function dessinerReservoir()
 
   local msg = alerte()
   if msg then L.fill(30, 46, 100, 3, 0x990000) L.ctext(30, 100, 47, msg, 0xFFFFFF, 0x990000)
-  else L.ctext(0, 160, 47, "Niveau calculé avec la pression (100 % = "..fr(cfg.arret).." bar)  ·  « Quitter » arrête le compresseur", 0xC3C3C3, BG) end
+  else L.ctext(0, 160, 47, "Niveau calculé avec la pression (100 % = "..fr(cfg.arret).." bar)  ·  "..(package.loaded.misterart_reseau and "La surveillance continue après « Quitter »" or "« Quitter » arrête le compresseur").."", 0xC3C3C3, BG) end
 end
 
 local function dessiner()
@@ -6732,14 +6841,36 @@ local function dessiner()
 
   local msg = alerte()
   if msg then L.fill(30, 46, 100, 3, 0x990000) L.ctext(30, 100, 47, msg, 0xFFFFFF, 0x990000)
-  else L.ctext(0, 160, 47, "Mesure : "..capteur.."   ·   « Quitter » arrête le compresseur", 0xC3C3C3, BG) end
+  else L.ctext(0, 160, 47, "Mesure : "..capteur.."   ·   "..(package.loaded.misterart_reseau and "La surveillance continue après « Quitter »" or "« Quitter » arrête le compresseur").."", 0xC3C3C3, BG) end
+end
+
+-- avec la carte réseau, la surveillance continue en arrière-plan après « Quitter »
+local reseau = package.loaded.misterart_reseau
+if not require("component").isAvailable("modem") then reseau = nil end
+
+local function ordre()                       -- ordre venu du Centre de contrôle
+  local a = reseau and reseau.compresseur
+  if not a then return end
+  reseau.compresseur = nil
+  if a == "marche" then demarrer()
+  elseif a == "arret" then arreter()
+  elseif a == "auto" then basculerAuto()
+  elseif a == "fond" then fond = not fond and pression ~= nil and pression < cfg.arret end
+end
+
+local function partager()
+  if reseau and reseau.comp then
+    reseau.comp.marche, reseau.comp.fond, reseau.comp.surchauffe = marche, fond, surchauffe
+  end
 end
 
 local function main()
   L.invalidate()
   while running do
     lire()
+    ordre()
     regler()
+    partager()
     noter()
     alarmer()
     if vue == "reservoir" then dessinerReservoir() else dessiner() end
@@ -6753,9 +6884,16 @@ local function main()
     elseif e[1] == "interrupted" then running = false end
   end
 end
+if reseau and reseau.comp then
+  reseau.compresseur, reseau.compOuvert = nil, true
+  marche, fond, surchauffe = reseau.comp.marche, reseau.comp.fond, reseau.comp.surchauffe
+end
 local ok, err = xpcall(main, debug.traceback)
-envoye = nil
-sortie(false)                          -- jamais de compresseur sans surveillance
+if reseau then reseau.compOuvert = false end
+if not reseau or not ok then
+  envoye = nil
+  sortie(false)                        -- jamais de compresseur sans surveillance
+end
 require("component").gpu.setBackground(0x000000)
 require("term").clear()
 if not ok then error(err, 0) end
@@ -6827,6 +6965,15 @@ local function recevoir(e)
       local p = type(t.pieces[i]) == "table" and t.pieces[i] or {}
       d.pieces[i] = {nom=texte(p.nom, 18) or "Pièce "..i, on=p.on == true}
     end
+  end
+  if e[8] == "compresseur" and type(t.comp) == "table" then
+    local c, v = t.comp, {}
+    for _,k in ipairs({"pression", "temperature", "volume", "arret", "relance", "maxi"}) do
+      local n = c[k]
+      if type(n) == "number" and n == n and n > -1e7 and n < 1e7 then v[k] = n end
+    end
+    v.auto, v.fond = c.auto == true, c.fond == true
+    if v.pression and v.volume and v.arret and v.arret > 0 and v.relance and v.maxi then d.comp = v end
   end
   recu[e[8]] = d
 end
@@ -6932,6 +7079,50 @@ local function disjoncteurs(d)
   if b then relief(105, 38, 49, 3, 0x990000, "TOUT ÉTEINDRE", function() ordre("arc", b) end, BLANC) end
 end
 
+-- compresseur : style « chaufferie en laiton »
+local BRUN, SOMBRE, CUIVRE, CREME = 0x2D1E0F, 0x1E1400, 0x996D40, 0xF0DBC0
+
+local function virgule(v) return (string.format("%.1f", v):gsub("%.", ",")) end
+local function milliers(n)
+  local s = tostring(math.floor(n + 0.5))
+  return (s:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", ""))
+end
+
+local function chaufferie(d, couleur, nom)
+  local c = d.comp
+  L.fill(52, 4, 105, 39, CUIVRE)
+  L.fill(53, 5, 103, 37, BRUN)
+  icone.petite("compresseur", 56, 5, BRUN)
+  L.text(71, 6, "CHAUFFERIE — COMPRESSEUR", 0xFFC85A, BRUN)
+  L.text(71, 8, "● "..nom.."  —  "..(c.fond and "remplissage à fond" or c.auto and "mode automatique" or "mode manuel"),
+    d.niveau == "alerte" and 0xFF4940 or d.niveau == "ok" and 0x66FF40 or 0xFFB600, BRUN)
+  local niveau = math.max(0, math.min(1, c.pression/c.arret))
+  local reserve = math.floor(100*niveau + 0.5).." %"
+  if c.volume > 0 then reserve = reserve.."  —  "..milliers(c.pression*c.volume).." mL" end
+  local barres = {
+    {"Pression", virgule(c.pression).." bar", c.pression/5, 0x009240},
+    {"Température", c.temperature and math.floor(c.temperature + 0.5).." °C" or "-- °C", (c.temperature or 0)/300, 0xFF9200},
+    {"Réservoir", reserve, niveau, 0x66B6FF},
+  }
+  for i,b in ipairs(barres) do
+    local y = 12 + (i-1)*7
+    L.fill(55, y, 99, 6, SOMBRE)
+    L.text(57, y+1, b[1], CREME, SOMBRE)
+    L.text(152 - unicode.len(b[2]), y+1, b[2], BLANC, SOMBRE)
+    L.fill(57, y+3, 95, 2, 0x4B4B4B)
+    local n = math.floor(95*math.max(0, math.min(1, b[3])) + 0.5)
+    if n > 0 then L.fill(57, y+3, n, 2, b[4]) end
+  end
+  L.text(57, 34, "Arrêt à "..virgule(c.arret).." bar  ·  relance à "..virgule(c.relance).." bar  ·  sécurité "..virgule(c.maxi).." bar", CREME, BRUN)
+  local function bouton(x, label, fond, code, texteOrdre)
+    relief(x, 36, 24, 4, fond, label, function() ordre("compresseur", {texteOrdre, code}) end, BLANC)
+  end
+  bouton(55, "DÉMARRER", 0x009240, "marche", "Démarrer")
+  bouton(80, "ARRÊTER", 0x990000, "arret", "Arrêter")
+  bouton(105, "MODE AUTO : "..(c.auto and "OUI" or "NON"), c.auto and 0x996D00 or 0x4B4B4B, "auto", "Mode auto")
+  bouton(130, c.fond and "STOP REMPLIR" or "REMPLIR À FOND", 0x3349AA, "fond", "Remplir à fond")
+end
+
 local function detail()
   L.fill(3, 4, 46, 39, BLANC)
   for i,m in ipairs(MACHINES) do
@@ -6950,7 +7141,9 @@ local function detail()
   icone.petite(m.id, 56, 5, CLAIR)
   L.text(71, 6, m.nom, NOIR, CLAIR)
   L.text(71, 8, "● "..nom, couleur, CLAIR)
-  if d and d.pieces and m.id == "arc" then
+  if d and d.comp then
+    chaufferie(d, couleur, nom)
+  elseif d and d.pieces and m.id == "arc" then
     disjoncteurs(d)
   elseif d and d.pieces then
     pieces(d)
