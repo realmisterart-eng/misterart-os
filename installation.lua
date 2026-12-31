@@ -3188,22 +3188,87 @@ local function commanderPorte(action)
   end
 end
 
+---------------------------------------------------------------- éclairage
+-- R.lumiere : changements en attente pour l'application Éclairage (si elle est ouverte)
+local BASE = "/etc/base.cfg"
+
+local function base()
+  local b = {base=require("misterart_reglages").lire().base, names={}, on={}}
+  local t
+  local f = io.open(BASE, "r")
+  if f then
+    local ok, v = pcall(serialization.unserialize, f:read("*a"))
+    f:close()
+    if ok and type(v) == "table" then t = v end
+  end
+  if t and type(t.base) == "string" then b.base = t.base end
+  for i=1,16 do
+    b.names[i] = t and t.names and type(t.names[i]) == "string" and t.names[i] or "Pièce "..i
+    b.on[i] = (t and t.on and t.on[i]) == true
+  end
+  return b
+end
+
+local function etatEclairage()
+  if not component.redstone.setBundledOutput then
+    return {etat="Ne répond pas", niveau="alerte", info="Redstone de niveau 2 requise"}
+  end
+  local b, n, pieces = base(), 0, {}
+  for i=1,16 do
+    if b.on[i] then n = n + 1 end
+    pieces[i] = {nom=b.names[i], on=b.on[i]}
+  end
+  return {
+    etat = n == 0 and "Tout éteint" or n..(n > 1 and " pièces allumées" or " pièce allumée"),
+    niveau = n > 0 and "ok" or "eteint", info = n.." sur 16", pieces = pieces,
+    actions = {{"Tout allumer", "tout_on"}, {"Tout éteindre", "tout_off"}},
+  }
+end
+
+-- codes : tout_on, tout_off, on:3, off:3
+local function commanderEclairage(action)
+  local changes = {}
+  if action == "tout_on" or action == "tout_off" then
+    for i=1,16 do changes[i] = action == "tout_on" end
+  else
+    local mot, i = tostring(action):match("^(%a+):(%d+)$")
+    i = tonumber(i)
+    if (mot ~= "on" and mot ~= "off") or not i or i < 1 or i > 16 then return end
+    changes[i] = mot == "on"
+  end
+  local b = base()
+  R.lumiere = R.lumiere or {}
+  for i,on in pairs(changes) do b.on[i] = on R.lumiere[i] = on end
+  local f = io.open(BASE, "w")
+  if f then f:write(serialization.serialize(b)) f:close() end
+  if R.eclairageOuvert then return end      -- l'application envoie elle-même le signal
+  local values = {}
+  for i=1,16 do values[i-1] = b.on[i] and 255 or 0 end
+  local reglages = require("misterart_reglages")
+  reglages.envoyer(component.redstone, reglages.lire().faces.eclairage, values)
+end
+
 ---------------------------------------------------------------- envoi et réception
 local MACHINES = {
   reacteur = {composant="br_reactor", etat=etatReacteur,
     commander=function(action) if action == "marche" or action == "arret" then commander(action == "marche") end end},
   porte = {composant="stargate", etat=etatPorte, commander=commanderPorte},
+  -- ordinateur de l'éclairage : application « Éclairage » installée et redstone, sans réacteur ni porte
+  eclairage = {etat=etatEclairage, commander=commanderEclairage, presente=function()
+    return component.isAvailable("redstone") and not component.isAvailable("br_reactor")
+      and not component.isAvailable("stargate") and require("misterart_reglages").lire().installees.eclairage == true
+  end},
 }
 
-local function presente()
-  for _,m in pairs(MACHINES) do if component.isAvailable(m.composant) then return true end end
-  return false
+local function presente(m)
+  if m.presente then return m.presente() end
+  return component.isAvailable(m.composant)
 end
 
 local function envoyer()
   if not component.isAvailable("modem") then return end
   for id,m in pairs(MACHINES) do
-    if component.isAvailable(m.composant) then
+    if presente(m) then
       pcall(function() component.modem.broadcast(PORT, MARQUE, "etat", id, serialization.serialize(m.etat())) end)
     end
   end
@@ -3212,14 +3277,15 @@ end
 local function recevoir(_, _, _, port, _, marque, genre, id, action)
   if port ~= PORT or marque ~= MARQUE or genre ~= "ordre" then return end
   local m = MACHINES[id]
-  if m and component.isAvailable(m.composant) then
+  if m and presente(m) then
     pcall(m.commander, action)
     pcall(envoyer)
   end
 end
 
+-- démarre dès qu'il y a une carte réseau : la machine peut être installée ensuite
 function R.demarrer()
-  if minuterie or not component.isAvailable("modem") or not presente() then return end
+  if minuterie or not component.isAvailable("modem") then return end
   local modem = component.modem
   modem.open(PORT)
   if modem.isWireless() then modem.setStrength(400) end
@@ -4673,6 +4739,11 @@ local lastRead = -10
 local function main()
   while running do
     if computer.uptime() - lastRead >= 1 then lastRead = computer.uptime() readReactor() end
+    local reseau = package.loaded.misterart_reseau
+    if reseau and reseau.lumiere then            -- ordre du Centre de contrôle
+      for i,on in pairs(reseau.lumiere) do setRoom(i, on) end
+      reseau.lumiere = nil
+    end
     tick()
     apply()
     draw()
@@ -4690,7 +4761,10 @@ local function main()
   end
 end
 
+local reseau = package.loaded.misterart_reseau
+if reseau then reseau.lumiere, reseau.eclairageOuvert = nil, true end
 local ok, err = xpcall(main, debug.traceback)
+if reseau then reseau.eclairageOuvert = false end
 gpu.setBackground(0x000000)
 gpu.setForeground(0xFFFFFF)
 gpu.setResolution(oldW, oldH)
@@ -6724,6 +6798,13 @@ local function recevoir(e)
       end
     end
   end
+  if e[8] == "eclairage" and type(t.pieces) == "table" then
+    d.pieces = {}
+    for i=1,16 do
+      local p = type(t.pieces[i]) == "table" and t.pieces[i] or {}
+      d.pieces[i] = {nom=texte(p.nom, 18) or "Pièce "..i, on=p.on == true}
+    end
+  end
   recu[e[8]] = d
 end
 
@@ -6762,9 +6843,40 @@ local function tableau()
     L.fill(x+3, y+8, 42, 3, BLANC)
     L.ctext(x+3, 42, y+9, d and d.info or "—", NOIR, BLANC)
     local a = d and d.actions[1]
-    if a then relief(x+3, y+13, 20, 3, GR, a[1], function() ordre(m.id, a) end) end
-    relief(x+25, y+13, 20, 3, GR, "Détails", function() voir(i) end)
+    if d and d.pieces and d.actions[2] then
+      local b = d.actions[2]
+      relief(x+2, y+13, 14, 3, GR, a[1], function() ordre(m.id, a) end)
+      relief(x+17, y+13, 17, 3, GR, b[1], function() ordre(m.id, b) end)
+      relief(x+35, y+13, 11, 3, GR, "Détails", function() voir(i) end)
+    else
+      if a then relief(x+3, y+13, 20, 3, GR, a[1], function() ordre(m.id, a) end) end
+      relief(x+25, y+13, 20, 3, GR, "Détails", function() voir(i) end)
+    end
   end
+end
+
+-- couleurs des fils, dans l'ordre du câble groupé
+local FILS = {{"blanc",0xFFFFFF},{"orange",0xFF9200},{"magenta",0xFF00C0},{"bleu clair",0x66B6FF},
+  {"jaune",0xFFDB00},{"vert clair",0x66FF40},{"rose",0xFF92C0},{"gris",0x787878},
+  {"gris clair",0xE6E6E6},{"cyan",0x00DBDB},{"violet",0x9949C0},{"bleu",0x3349FF},
+  {"marron",0x996D40},{"vert",0x009200},{"rouge",0xFF2400},{"noir",0x4B4B4B}}
+
+local function pieces(d)
+  L.text(71, 10, "Clique sur une pièce pour l'allumer ou l'éteindre", NOIR, CLAIR)
+  for i,p in ipairs(d.pieces) do
+    local x, y = 55 + ((i-1)%4)*25, 13 + ((i-1)//4)*6
+    local fond = p.on and 0xFFF0A0 or GR
+    relief(x, y, 24, 5, fond, nil, function()
+      ordre("eclairage", {p.nom, (p.on and "off:" or "on:")..i})
+    end)
+    L.fill(x+1, y, 22, 1, FILS[i][2])
+    L.ctext(x, 24, y+1, p.nom, NOIR, fond)
+    L.ctext(x, 24, y+2, p.on and "● ALLUMÉE" or "éteinte", p.on and 0x006D00 or FONCE, fond)
+    L.ctext(x, 24, y+3, "fil "..FILS[i][1], 0x4B4B4B, fond)
+  end
+  local a, b = d.actions[1], d.actions[2]
+  if a then relief(55, 38, 49, 3, GR, "☀ TOUT ALLUMER", function() ordre("eclairage", a) end) end
+  if b then relief(105, 38, 49, 3, GR, "☾ TOUT ÉTEINDRE", function() ordre("eclairage", b) end) end
 end
 
 local function detail()
@@ -6785,7 +6897,9 @@ local function detail()
   icone.petite(m.id, 56, 5, CLAIR)
   L.text(71, 6, m.nom, NOIR, CLAIR)
   L.text(71, 8, "● "..nom, couleur, CLAIR)
-  if d then
+  if d and d.pieces then
+    pieces(d)
+  elseif d then
     for i,v in ipairs(d.valeurs) do
       local y = 12 + (i-1)*5
       L.text(57, y, v.nom, NOIR, CLAIR)
