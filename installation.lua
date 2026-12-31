@@ -27,7 +27,8 @@ if not source then                       -- OpenOS ne donne pas toujours le chem
 end
 if not source then return stop("Placez le fichier dans /home sous le nom installation.lua") end
 
-print("Installation de Misterart OS...")
+local AUTO = (...) == "auto"             -- lancé par « Mise à jour du système »
+print("Installation de Misterart OS v1.0...")
 for _, d in ipairs({"/usr/bin", "/usr/lib", "/usr/misterart", "/ags", "/etc"}) do filesystem.makeDirectory(d) end
 
 local dans, sortie, nombre = false, nil, 0
@@ -50,7 +51,7 @@ for ligne in source:lines() do
   end
 end
 source:close()
-if nombre ~= 18 or dans then
+if nombre ~= 19 or dans then
   return stop("Fichier d'installation incomplet : retéléchargez-le.")
 end
 
@@ -101,7 +102,16 @@ end
 
 print("")
 pcall(filesystem.remove, ICI)            -- le fichier d'installation ne sert plus
-print("Misterart OS est installé !")
+print("Misterart OS v1.0 est installé !")
+if AUTO then
+  local m = io.open("/etc/misterart_maj", "r")
+  if m then
+    local t = m:read("*a") m:close()
+    m = io.open("/etc/misterart_maj", "w")
+    if m then m:write((t:gsub("false", "true"))) m:close() end
+  end
+  computer.shutdown(true)
+end
 io.write("Appuyez sur Entrée pour redémarrer. ")
 io.read()
 computer.shutdown(true)
@@ -2488,7 +2498,7 @@ local function logo()
     end
     txt(x, r[2], table.concat(s), l.PAL[r[3]], r[4] == 0 and NOIR or l.PAL[r[4]])
   end
-  centre(0, 160, 32, espace("MISTERART OS"), BL, NOIR)
+  centre(0, 160, 32, espace("MISTERART OS").."     v1.0", BL, NOIR)
   centre(0, 160, 34, "système d'exploitation pour quelques mods", VERT, NOIR)
 end
 local function ecranAllume()                       -- « turnOn » est lent : seulement si l'écran est éteint
@@ -2824,6 +2834,19 @@ local function traiter(s)
   surveiller()
   local nom = s[1]
   if V.blague and not V.enBlague and V.lancerBlague then jouerBlague() end
+  -- mise à jour demandée : réessayée toutes les 2 s tant que la porte n'est pas au repos
+  if V.maj and not V.enBlague and not V.enMaj and V.lancerMaj and computer.uptime() >= (V.majApres or 0) then
+    V.enMaj = true
+    local central, avant = V.maj, V.mode
+    V.mode = "bloque"
+    local ok, resultat = pcall(V.lancerMaj, central)
+    V.mode, V.enMaj = avant, nil
+    if ok and resultat == "plus tard" then V.majApres = computer.uptime() + 2
+    else
+      V.maj = nil
+      if ok and resultat == "échec" then V.aRedessiner = true end
+    end
+  end
   if V.mode == "verrou" then
     if computer.uptime() - dernierDessin >= 1 then
       dernierDessin = computer.uptime()
@@ -3434,9 +3457,10 @@ local function envoyer()
   end
 end
 
-local function recevoir(_, _, _, port, _, marque, genre, id, action)
+local function recevoir(_, _, emetteur, port, _, marque, genre, id, action)
   if port ~= PORT or marque ~= MARQUE then return end
   if genre == "blague" then if R.surBlague then R.surBlague() end return end
+  if genre == "maj" then if R.surMaj then R.surMaj(emetteur) end return end
   if genre ~= "ordre" then return end
   local m = MACHINES[id]
   if m and presente(m) then
@@ -3452,6 +3476,28 @@ function R.diffuserBlague()
   if modem.isWireless() then modem.setStrength(400) end
   pcall(modem.broadcast, PORT, MARQUE, "blague")
 end
+
+---------------------------------------------------------------- mise à jour de toute la base
+function R.diffuserMaj()
+  if not component.isAvailable("modem") then return false end
+  local modem = component.modem
+  if modem.isWireless() then modem.setStrength(400) end
+  return (pcall(modem.broadcast, PORT, MARQUE, "maj"))
+end
+
+local function mesMachines()
+  local ids = {}
+  for id,m in pairs(MACHINES) do if presente(m) then ids[#ids+1] = id end end
+  return ids
+end
+
+-- « ids » : les machines de cet ordinateur ; « statut » : où en est sa mise à jour
+function R.annoncerMaj(central, statut)
+  if not central or not component.isAvailable("modem") then return end
+  pcall(component.modem.send, central, PORT, MARQUE, "majetat", serialization.serialize(mesMachines()), statut)
+end
+
+function R.couper() pcall(couperComp) end
 
 -- démarre dès qu'il y a une carte réseau : la machine peut être installée ensuite
 function R.demarrer()
@@ -3476,6 +3522,96 @@ function R.arreter()
 end
 
 return R
+--@@FIN
+--@@FICHIER /usr/lib/misterart_maj.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Misterart OS : mise à jour du système, lancée depuis le Centre de contrôle
+local component = require("component")
+local computer = require("computer")
+local serialization = require("serialization")
+
+local M = {}
+M.URL = "https://raw.githubusercontent.com/realmisterart-eng/misterart-os/main/installation.lua"
+local FICHIER, ATTENTE = "/home/installation.lua", "/home/installation.tmp"
+local MARQUE = "/etc/misterart_maj"                -- ce qu'il faut annoncer après le redémarrage
+
+local function ecran(ligne, couleur)
+  local g = component.gpu
+  if g.setActiveBuffer then pcall(g.setActiveBuffer, 0) end
+  g.setResolution(160, 50)
+  g.setBackground(0x000080) g.fill(1, 1, 160, 50, " ")
+  local function c(y, s, fg) g.setForeground(fg) g.set(1 + math.floor((160 - require("unicode").len(s))/2), y, s) end
+  c(22, "Mise à jour du système", 0xFFFFFF)
+  c(26, ligne, couleur or 0xC3C3C3)
+  c(30, "N'éteins pas l'ordinateur.", 0xFFDB00)
+end
+
+-- le fichier doit être arrivé en entier : il se termine toujours par la même ligne
+local function telecharger()
+  local ok = pcall(function()
+    local reponse = require("internet").request(M.URL)
+    local f = assert(io.open(ATTENTE, "w"))
+    local taille, fin = 0, ""
+    for morceau in reponse do
+      assert(f:write(morceau))
+      taille = taille + #morceau
+      fin = (fin..morceau):sub(-32)
+    end
+    f:close()
+    assert(taille > 100000 and fin:match("%]==%]%s*$"), "fichier incomplet")
+  end)
+  if ok then
+    os.remove(FICHIER)
+    ok = os.rename(ATTENTE, FICHIER) and true or false
+  end
+  if not ok then os.remove(ATTENTE) end
+  return ok
+end
+
+-- annoncer(statut) prévient le central ; renvoie "plus tard" si la porte n'est pas au repos
+function M.executer(central, annoncer, couper)
+  if component.isAvailable("stargate") then
+    local ok, etat = pcall(component.stargate.getGateStatus)
+    if not ok or etat ~= "idle" then annoncer("attente") return "plus tard" end
+  end
+  if not component.isAvailable("internet") then annoncer("internet") return "échec" end
+  annoncer("telecharge")
+  ecran("Téléchargement de la nouvelle version...")
+  if not telecharger() then
+    annoncer("echec")
+    ecran("Téléchargement impossible : rien n'a été changé.", 0xFF9200)
+    return "échec"
+  end
+  local f = io.open(MARQUE, "w")
+  if f then f:write(serialization.serialize({central=central, ok=false})) f:close() end
+  annoncer("redemarre")
+  ecran("Redémarrage...")
+  if couper then pcall(couper) end                 -- le compresseur ne reste pas en marche
+  computer.shutdown(true)
+  return "redémarre"
+end
+
+-- à l'allumage, avant tout le reste : installer le fichier téléchargé
+function M.installer()
+  local f = io.open(MARQUE, "r")
+  if not f then return end
+  f:close()
+  local programme = loadfile(FICHIER)
+  if programme then pcall(programme, "auto") end   -- redémarre si tout va bien
+  os.remove(FICHIER)
+end
+
+-- après le redémarrage : ce qu'il faut répondre au central (une seule fois)
+function M.bilan()
+  local f = io.open(MARQUE, "r")
+  if not f then return nil end
+  local ok, t = pcall(serialization.unserialize, f:read("*a"))
+  f:close()
+  os.remove(MARQUE)
+  if not ok or type(t) ~= "table" then return nil end
+  return t.central, t.ok and "ajour" or "echec"
+end
+return M
 --@@FIN
 --@@FICHIER /usr/bin/misterart.lua
 -- Misterart OS : créé par LeMisterart et IA Claude
@@ -3507,6 +3643,11 @@ local securite = require("misterart_securite")
 local reseau = require("misterart_reseau")
 
 local mode = ...            -- "boot" : lancement à l'allumage
+-- une mise à jour a été téléchargée : on l'installe avant tout le reste
+if mode == "boot" then
+  local ok, maj = pcall(require, "misterart_maj")
+  if ok then maj.installer() end
+end
 local cfg = S.lire()
 
 ---------------------------------------------------------------- plusieurs ordinateurs : chacun son écran
@@ -4345,7 +4486,7 @@ local function parametres()
   if props then
     L.clear()
     L.fill(39, 14, 82, 21, GR) L.fill(39, 14, 82, 3, titre) txt(42, 15, "Propriétés", BL, titre)
-    L.ctext(39, 82, 21, "Misterart OS", NV, GR)
+    L.ctext(39, 82, 21, "Misterart OS v1.0", NV, GR)
     L.ctext(39, 82, 24, "Créé et développé par LeMisterart assisté par IA Claude", NOIR, GR)
     btn(52, 29, 24, 3, "Modifier", function()
       props = false
@@ -4429,7 +4570,19 @@ local function main()
     package.loaded["misterart_blague"] = nil
   end
   reseau.surBlague = function() securite.blague = true end
+  reseau.surMaj = function(central) securite.maj = central end
+  securite.lancerMaj = function(central)
+    local maj = require("misterart_maj")
+    local resultat = maj.executer(central, function(statut) reseau.annoncerMaj(central, statut) end, reseau.couper)
+    package.loaded["misterart_maj"] = nil
+    return resultat
+  end
   pcall(reseau.demarrer)          -- envoie l'état de la machine au Centre de contrôle
+  -- après une mise à jour : on le dit au central, plusieurs fois au cas où
+  local okBilan, central, statut = pcall(function() return require("misterart_maj").bilan() end)
+  if okBilan and central then
+    event.timer(3, function() reseau.annoncerMaj(central, statut) end, 5)
+  end
   -- blague interrompue par une coupure : on remet tout en place
   local coupee = io.open("/etc/misterart_blague", "r")
   if coupee then
@@ -4486,7 +4639,7 @@ gpu.setForeground(0xFFFFFF)
 gpu.setResolution(oldW, oldH)
 if term.setCursorBlink then term.setCursorBlink(true) end
 term.clear()
-if ok then print("Misterart OS fermé. Tapez : misterart  pour revenir.")
+if ok then print("Misterart OS v1.0 fermé. Tapez : misterart  pour revenir.")
 else io.stderr:write(tostring(err).."\n") end
 --@@FIN
 --@@FICHIER /usr/misterart/eclairage.lua
@@ -7225,6 +7378,100 @@ local function detail()
   relief(137, 5, 17, 3, GR, "◄ Retour", function() vue, note = "tableau", nil end)
 end
 
+---------------------------------------------------------------- mise à jour de toute la base
+local reseau = require("misterart_reseau")
+local securite = require("misterart_securite")
+local maj = nil                      -- nil, ou {etape="confirmer"} / {etape="suivi", lignes=…}
+local TEXTES = {
+  attente={"En attente", COULEURS.eteint}, porte={"Attend la porte au repos", 0x996D00},
+  telecharge={"Téléchargement…", NAVY}, redemarre={"Redémarre…", NAVY}, ajour={"À jour", COULEURS.ok},
+  echec={"Échec : rien changé", COULEURS.alerte}, internet={"Pas de carte Internet", COULEURS.alerte},
+  muet={"Pas de réponse", COULEURS.alerte},
+}
+
+local function lancerMaj()
+  maj = {etape="suivi", lignes={}}
+  for _,m in ipairs(MACHINES) do
+    if m.id ~= "labo" or recu[m.id] then
+      maj.lignes[#maj.lignes+1] = {id=m.id, nom=m.nom, statut="attente", t=computer.uptime()}
+    end
+  end
+  reseau.diffuserMaj()
+end
+
+local function recevoirMaj(e)
+  if not maj or not maj.lignes or e[4] ~= PORT or e[6] ~= MARQUE or e[7] ~= "majetat" or type(e[8]) ~= "string" then return end
+  local ok, ids = pcall(serialization.unserialize, e[8])
+  if not ok or type(ids) ~= "table" then return end
+  local statut = e[9] == "attente" and "porte" or e[9]
+  if not TEXTES[statut] then return end
+  for _,l in ipairs(maj.lignes) do
+    for _,id in pairs(ids) do
+      if l.id == id and l.statut ~= "ajour" then l.statut, l.t = statut, computer.uptime() end
+    end
+  end
+end
+
+-- sans nouvelles : 15 s pour répondre, 3 minutes pour redémarrer
+local function vieillir()
+  local limites = {attente=15, porte=15, telecharge=120, redemarre=180}
+  for _,l in ipairs(maj.lignes) do
+    if limites[l.statut] and computer.uptime() - l.t > limites[l.statut] then l.statut = "muet" end
+  end
+end
+
+local function fenetreMaj()
+  L.clear()                                       -- rien ne répond derrière la fenêtre
+  local function cadre(y, h)
+    L.fill(33, y+1, 100, h, 0x2D2D2D)
+    relief(31, y, 100, h, GR)
+    L.fill(32, y, 98, 2, NAVY)
+    L.text(34, y, "Mise à jour du système", BLANC, NAVY)
+  end
+  if maj.etape == "confirmer" then
+    cadre(13, 22)
+    L.ctext(31, 100, 18, "Mettre à jour tous les ordinateurs de la base ?", NOIR, GR)
+    L.ctext(31, 100, 21, "Chaque PC télécharge la nouvelle version et redémarre.", NOIR, GR)
+    L.ctext(31, 100, 23, "Le compresseur sera coupé. Le PC de la porte attend le repos.", NOIR, GR)
+    L.ctext(31, 100, 25, "Le PC central se met à jour en dernier.", NOIR, GR)
+    relief(48, 29, 28, 3, CLAIR, "Mettre à jour", lancerMaj)
+    relief(86, 29, 28, 3, CLAIR, "Annuler", function() maj = nil end)
+    return
+  end
+  vieillir()
+  cadre(5, 40)
+  local ajour, fini, probleme = 0, true, nil
+  for i,l in ipairs(maj.lignes) do
+    local y = 8 + (i-1)*4
+    local s = TEXTES[l.statut]
+    L.fill(34, y, 94, 3, BLANC)
+    L.text(38, y+1, l.nom, NOIR, BLANC)
+    L.text(88, y+1, "● "..s[1], s[2], BLANC)
+    if l.statut == "ajour" then ajour = ajour + 1 end
+    if l.statut == "attente" or l.statut == "porte" or l.statut == "telecharge" or l.statut == "redemarre" then fini = false
+    elseif l.statut ~= "ajour" then probleme = l end
+  end
+  local y = 8 + #maj.lignes*4
+  L.fill(34, y, 94, 3, BLANC)
+  L.text(38, y+1, "PC central", NOIR, BLANC)
+  L.text(88, y+1, "● "..(fini and "Prêt" or "En dernier"), COULEURS.eteint, BLANC)
+  local total = #maj.lignes + 1
+  L.fill(34, y+4, 94, 1, BLANC)
+  if ajour > 0 then L.fill(34, y+4, math.floor(94*ajour/total), 1, NAVY) end
+  L.ctext(31, 100, y+6, probleme and probleme.nom.." : vérifie que son PC est allumé, avec Misterart OS ouvert."
+    or ajour.." ordinateur(s) sur "..total.." à jour", NOIR, GR)
+  if fini then
+    if probleme then relief(40, 41, 24, 3, CLAIR, "Réessayer", lancerMaj) end
+    relief(68, 41, 34, 3, CLAIR, "Mettre à jour le central", function()
+      maj = nil
+      securite.maj, securite.majApres = "local", 0
+    end)
+    relief(106, 41, 18, 3, CLAIR, "Fermer", function() maj = nil end)
+  else
+    relief(70, 41, 22, 3, CLAIR, "Fermer", function() maj = nil end)
+  end
+end
+
 local function dessiner()
   L.clear()
   L.fill(0, 0, 160, 50, FOND)
@@ -7233,7 +7480,10 @@ local function dessiner()
   L.text(3, 0, "Centre de contrôle — MA BASE", BLANC, NAVY)
   relief(153, 0, 5, 2, GR, nil, function() running = false end)
   L.text(155, 0, "×", NOIR, GR)
-  if vue == "tableau" then tableau() else detail() end
+  if vue == "tableau" then
+    tableau()
+    relief(55, 43, 50, 3, GR, "↻  Mise à jour du système", function() maj = {etape="confirmer"} end, NAVY)
+  else detail() end
   local n = 0
   for _,m in ipairs(MACHINES) do if select(3, etat(m.id)) then n = n + 1 end end
   L.fill(0, 47, 160, 3, GR)
@@ -7243,6 +7493,7 @@ local function dessiner()
   elseif not sansFil then bas = "Cette carte réseau n'est pas sans fil : "..bas end
   L.text(3, 48, bas, modem and NOIR or COULEURS.alerte, GR)
   if note then L.text(157 - unicode.len(note), 48, note, NAVY, GR) end
+  if maj then fenetreMaj() end
   L.flush()
 end
 
@@ -7258,12 +7509,11 @@ local ok, err = xpcall(function()
   while running do
     dessiner()
     local e = L.pull(1)
-    if e[1] == "modem_message" then recevoir(e)
+    if e[1] == "modem_message" then recevoir(e) recevoirMaj(e)
     elseif e[1] == "touch" then L.click(e[3], e[4])
     elseif e[1] == "interrupted" then running = false end
   end
 end, debug.traceback)
-if modem then modem.close(PORT) end
 L.clear()
 gpu.setBackground(0x000000)
 gpu.setForeground(0xFFFFFF)
