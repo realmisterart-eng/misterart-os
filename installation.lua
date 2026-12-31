@@ -3108,7 +3108,7 @@ local function milliers(n)
   return (s:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", ""))
 end
 
-function R.etat()
+local function etatReacteur()
   if lire("getMultiblockAssembled") == false then
     return {etat="Mal assemblé", niveau="alerte", info="Vérifier le réacteur"}
   end
@@ -3135,11 +3135,6 @@ function R.etat()
   return t
 end
 
-local function envoyer()
-  if not component.isAvailable("modem") or not component.isAvailable("br_reactor") then return end
-  component.modem.broadcast(PORT, MARQUE, "etat", "reacteur", serialization.serialize(R.etat()))
-end
-
 -- un ordre du central passe le réacteur en mode manuel, sinon le mode auto l'annulerait
 local function commander(marche)
   if not component.isAvailable("br_reactor") then return end
@@ -3151,16 +3146,80 @@ local function commander(marche)
   R.ordre = marche
 end
 
+---------------------------------------------------------------- porte des étoiles
+local ETATS = {idle={"Au repos", "ok"}, dialing={"Composition...", "arret"}, dialing_computer={"Composition...", "arret"},
+  failing={"Échec", "arret"}, unstable={"Instable", "alerte"}}
+
+local function porte(nom, ...)
+  local ok, a, b = pcall(component.stargate[nom], ...)
+  if ok then return a, b end
+end
+
+local function etatPorte()
+  local statut, sortant = porte("getGateStatus")
+  if not statut then return {etat="Ne répond pas", niveau="alerte", info="Vérifier le câble"} end
+  local e = ETATS[statut] or {"Au repos", "ok"}
+  if statut == "open" then
+    e = sortant == false and {"Appel entrant", "alerte"} or {"Vortex ouvert", "ok"}
+  end
+  local t = {etat=e[1], niveau=e[2], info="Aucun iris posé", actions={}, valeurs={}}
+  local genre, iris = porte("getIrisType"), porte("getIrisState")
+  if genre and genre ~= "NULL" and iris then
+    local bouclier = genre == "SHIELD"
+    local ferme = iris == "CLOSED" or iris == "CLOSING"
+    local mot = bouclier and "Bouclier" or "Iris"
+    t.info = mot.." : "..(ferme and "fermé" or "ouvert")
+    t.actions[1] = {(ferme and "Ouvrir " or "Fermer ")..(bouclier and "bouclier" or "l'iris"), ferme and "iris_ouvrir" or "iris_fermer"}
+    t.valeurs[1] = {nom=mot, texte=ferme and "Fermé" or "Ouvert"}
+  end
+  local a, b = porte("getEnergyStored"), porte("getMaxEnergyStored")
+  if a and b and b > 0 then
+    local part = math.max(0, math.min(1, a/b))
+    t.valeurs[#t.valeurs+1] = {nom="Énergie de la porte", texte=math.floor(100*part + 0.5).." %", part=part}
+  end
+  return t
+end
+
+local function commanderPorte(action)
+  if action ~= "iris_fermer" and action ~= "iris_ouvrir" then return end
+  local iris = porte("getIrisState")
+  if (action == "iris_fermer" and iris == "OPENED") or (action == "iris_ouvrir" and iris == "CLOSED") then
+    porte("toggleIris")
+  end
+end
+
+---------------------------------------------------------------- envoi et réception
+local MACHINES = {
+  reacteur = {composant="br_reactor", etat=etatReacteur,
+    commander=function(action) if action == "marche" or action == "arret" then commander(action == "marche") end end},
+  porte = {composant="stargate", etat=etatPorte, commander=commanderPorte},
+}
+
+local function presente()
+  for _,m in pairs(MACHINES) do if component.isAvailable(m.composant) then return true end end
+  return false
+end
+
+local function envoyer()
+  if not component.isAvailable("modem") then return end
+  for id,m in pairs(MACHINES) do
+    if component.isAvailable(m.composant) then
+      pcall(function() component.modem.broadcast(PORT, MARQUE, "etat", id, serialization.serialize(m.etat())) end)
+    end
+  end
+end
+
 local function recevoir(_, _, _, port, _, marque, genre, id, action)
-  if port ~= PORT or marque ~= MARQUE or genre ~= "ordre" or id ~= "reacteur" then return end
-  if action == "marche" or action == "arret" then
-    pcall(commander, action == "marche")
+  if port ~= PORT or marque ~= MARQUE or genre ~= "ordre" then return end
+  local m = MACHINES[id]
+  if m and component.isAvailable(m.composant) then
+    pcall(m.commander, action)
     pcall(envoyer)
   end
 end
 
 function R.demarrer()
-  if minuterie or not component.isAvailable("br_reactor") or not component.isAvailable("modem") then return end
+  if minuterie or not component.isAvailable("modem") or not presente() then return end
   local modem = component.modem
   modem.open(PORT)
   if modem.isWireless() then modem.setStrength(400) end
