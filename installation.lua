@@ -51,7 +51,7 @@ for ligne in source:lines() do
   end
 end
 source:close()
-if nombre ~= 19 or dans then
+if nombre ~= 18 or dans then
   return stop("Fichier d'installation incomplet : retéléchargez-le.")
 end
 
@@ -353,89 +353,6 @@ function M.petite(nom, x0, y0, fond)
   end
 end
 return setmetatable(M, {__call=function(_, nom, cx, cy) M.grande(nom, cx, cy) end})
---@@FIN
---@@FICHIER /usr/lib/misterart_chargement.lua
--- Misterart OS : créé par LeMisterart et IA Claude
--- Écrans de chargement des applications
-local component = require("component")
-local computer = require("computer")
-local L = require("misterart_lib")
-local icone = require("misterart_icones")
-
-local function lamps()
-  local cols = {0xFFFFFF,0xFF9200,0xFF00C0,0x66B6FF,0xFFDB00,0x66FF40,0xFF92C0,0x787878,0xC3C3C3,0x00DBDB,0x9949C0,0x3349FF,0x996D40,0x009200,0xFF2400,0x4B4B4B}
-  L.rect(0, 86, 160, 1, 0x4B4B4B)
-  for i,c in ipairs(cols) do
-    local x = 5 + (i-1)*10
-    L.rect(x, 87, 1, 3, 0x4B4B4B) L.disc(x, 92, 3, c)
-  end
-end
-local function stripes(c)
-  for _,y0 in ipairs({0, 96}) do
-    for x=0,159 do for j=0,3 do L.pix(x, y0+j, ((x+j)//4) % 2 == 0 and c or 0x0F0F0F) end end
-  end
-end
-local APPS = {
-  central = {"CENTRE DE CONTRÔLE", "toute la base", "Recherche des machines...", 0x3391FF, 0xFFFFFF, 0xC3C3C3, function()
-    L.rect(0, 0, 160, 3, 0x0048BF) L.rect(0, 97, 160, 3, 0x0048BF)
-    for _,p in ipairs({{10,14},{149,14},{10,84},{149,84}}) do L.disc(p[1], p[2], 3, 0x0048BF) L.disc(p[1], p[2], 1, 0x3391FF) end
-  end},
-  porte = {"PORTE DES ÉTOILES", "centre de commandement", "Alignement des chevrons...", 0xFF9200, 0xFFFFFF, 0xC3C3C3, function()
-    local seed = 7
-    for _=1,90 do
-      seed = (seed*75 + 74) % 65537
-      local x = seed % 160
-      seed = (seed*75 + 74) % 65537
-      local y = seed % 100
-      if not (x > 50 and x < 110 and y < 55) and not (x > 30 and x < 130 and y > 54 and y < 94) then
-        L.pix(x, y, ({0xFFFFFF, 0x969696, 0x66B6FF})[seed % 3 + 1])
-      end
-    end
-  end},
-  reacteur = {"CENTRALE NUCLÉAIRE", "réacteur 1", "Mise en route des instruments...", 0xFFDB00, 0xFFFFFF, 0xC3C3C3, function() stripes(0xFFDB00) end},
-  eclairage = {"ÉCLAIRAGE", "pupitre de la base", "Vérification des circuits...", 0xFFDB00, 0xFFFFFF, 0xC3C3C3, lamps},
-  arc = {"LAMPES ARC", "projecteurs de la base", "Mise sous tension...", 0x99FFFF, 0xFFFFFF, 0xC3C3C3, function()
-    stripes(0xFFB600)
-    for _,x in ipairs({6, 148}) do
-      L.rect(x, 10, 6, 80, 0x4B4B4B)
-      for y=14,89,12 do L.disc(x+3, y, 1, 0xC3C3C3) end
-    end
-  end},
-  labo = {"BIO-LABORATOIRE", "analyse des graines", "Ouverture de la chambre d'analyse...", 0x66FF40, 0xFFFFFF, 0xC3C3C3, function()
-    for _,p in ipairs({{8,10},{150,10},{8,88},{150,88},{16,50},{142,50}}) do
-      L.disc(p[1], p[2], 3, 0x662480) L.disc(p[1], p[2], 1, 0x66FF40)
-    end
-  end},
-  compresseur = {"RÉSEAU D'AIR", "compresseur et ascenseur", "Mise en pression...", 0x996D40, 0xF0DBC0, 0xF0DBC0, function()
-    for _,y in ipairs({6, 92}) do
-      L.rect(0, y, 160, 3, 0x996D40) L.rect(0, y, 160, 1, 0xF0C080)
-      for x=10,159,28 do L.rect(x, y-1, 4, 5, 0x662400) end
-    end
-  end},
-  parametres = {"PARAMÈTRES", "Misterart OS", "Lecture des réglages...", 0xC3C3C3, 0xFFFFFF, 0xC3C3C3, function()
-    L.rect(0, 0, 160, 4, 0xC3C3C3) L.rect(0, 96, 160, 4, 0xC3C3C3)
-  end},
-}
-
-return function(id, duree)
-  local a = APPS[id]
-  L.clear()
-  L.fill(0, 0, 160, 50, 0x000000)
-  a[7]()
-  icone(id, 80, 30, 2)
-  L.ctext(0, 160, 28, L.spaced(a[1]), a[5], 0x000000)
-  L.ctext(0, 160, 31, a[2], a[4], 0x000000)
-  L.rect(42, 72, 76, 6, 0x787878) L.rect(43, 73, 74, 4, 0x000000)
-  L.ctext(0, 160, 41, a[3], a[6], 0x000000)
-  local start = computer.uptime()
-  duree = duree or (id == "parametres" and 3 or 3 + math.random()*2)
-  repeat
-    local n = math.floor(12 * math.min(1, (computer.uptime()-start)/duree) + 0.5)
-    for k=0,11 do L.rect(44 + k*6, 74, 5, 2, k < n and a[4] or 0x1E1E1E) end
-    L.flush()
-    require("event").pull(0.2, "misterart_attente")
-  until computer.uptime() - start >= duree
-end
 --@@FIN
 --@@FICHIER /usr/lib/misterart_logo.lua
 -- Misterart OS : créé par LeMisterart et IA Claude
@@ -3659,7 +3576,6 @@ end
 local L = require("misterart_lib")
 local S = require("misterart_reglages")
 local icone = require("misterart_icones")
-local chargement = require("misterart_chargement")
 local logo = require("misterart_logo")
 local veille = require("misterart_veille")
 local securite = require("misterart_securite")
@@ -3840,7 +3756,6 @@ end
 local function lancer(app)
   if app.besoin and not component.isAvailable(app.besoin) then message = app.manque return end
   if not filesystem.exists(app.chemin) then message = "Programme introuvable : relancez l'installation." return end
-  chargement(app.id)
   L.liberer()
   local avant = shell.getWorkingDirectory()
   if app.dossier then shell.setWorkingDirectory(app.dossier) end
@@ -4072,6 +3987,16 @@ local function dessinerFenetre(f, actif)
 end
 
 ----------------- icônes du bureau
+local selection, dernierClic = nil, 0       -- icône en surbrillance, heure du clic
+local function clicIcone(nom, action)       -- un clic sélectionne, un double clic ouvre
+  local t = computer.uptime()
+  local double = selection == nom and t - dernierClic <= 1.2
+  selection, dernierClic, message = nom, t, nil
+  if double then
+    action()
+    selection = nil
+  end
+end
 local function iconesBureau()
   local liste = {
     {nom="Ordinateur", logo=true, action=function() ouvrirFenetre("ordinateur") end},
@@ -4091,11 +4016,16 @@ local function bureau()
   L.clear()
   local fond = FONDS[cfg.fond] or FONDS[1]
   L.fill(0, 0, 160, 47, fond)
+  L.zone(0, 0, 160, 47, function() selection = nil end)   -- clic dans le vide
   for i,e in ipairs(iconesBureau()) do
     local x, y = ((i-1)//6)*22, ((i-1)%6)*7 + 2        -- 6 par colonne, de haut en bas
-    if e.logo then braille(logo.MINI, x+5, y, fond) else icone.petite(e.id, x+5, y, fond) end
-    L.ctext(x, 22, y+6, e.nom, BLANC, fond)
-    L.zone(x, y, 22, 7, function() message = nil e.action() end)
+    local choisie = selection == e.nom
+    local sous = choisie and 0x3392C0 or fond
+    if choisie then L.fill(x+4, y, 14, 6, sous) end
+    if e.logo then braille(logo.MINI, x+5, y, sous) else icone.petite(e.id, x+5, y, sous) end
+    if choisie then L.ctext(x, 22, y+6, " "..e.nom.." ", BLANC, NAVY2)
+    else L.ctext(x, 22, y+6, e.nom, BLANC, fond) end
+    L.zone(x, y, 22, 7, function() clicIcone(e.nom, e.action) end)
   end
   for i,f in ipairs(fenetres) do
     if not f.reduite then dessinerFenetre(f, i == #fenetres) end
