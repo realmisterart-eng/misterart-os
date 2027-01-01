@@ -3368,9 +3368,7 @@ end
 
 local function sortie(on)
   if not component.isAvailable("redstone") then return end
-  local face = require("misterart_reglages").lire().faces.compresseur
-  if face >= 0 then pcall(component.redstone.setOutput, face, on and 15 or 0)
-  else for side=0,5 do pcall(component.redstone.setOutput, side, on and 15 or 0) end end
+  for side=0,5 do pcall(component.redstone.setOutput, side, on and 15 or 0) end
 end
 
 local function presenteComp()
@@ -4419,7 +4417,7 @@ PAGES[5] = function()      -- fils redstone
   txt(24, 13, "De quel côté de l'ordinateur part chaque fil ?")
   local faces = {}
   for i=0,5 do faces[#faces+1] = {i, FACES[i]} end
-  for i,v in ipairs({{"Éclairage", "eclairage"}, {"Lampes arc", "arc"}, {"Alerte porte", "alerte"}, {"Compresseur", "compresseur"}}) do
+  for i,v in ipairs({{"Éclairage", "eclairage"}, {"Lampes arc", "arc"}, {"Alerte porte", "alerte"}}) do
     local y = 11 + i*6
     txt(24, y+1, v[1].." :")
     choix(66, y, 48, faces, edit.faces[v[2]], function(f) edit.faces[v[2]] = f end)
@@ -6758,7 +6756,6 @@ local component = require("component")
 local computer = require("computer")
 local serialization = require("serialization")
 local L = require("misterart_lib")
-local S = require("misterart_reglages")
 
 local CONFIG = "/etc/compresseur.cfg"
 local MAXI = 4.9                       -- coupure de sécurité (les tubes cèdent au-delà de 5 bar)
@@ -6775,7 +6772,6 @@ local function sauver()
   if f then f:write(serialization.serialize(cfg)) f:close() end
 end
 
-local face = S.lire().faces.compresseur
 local running, marche, pression, capteur, envoye = true, false, nil, nil, nil
 local probleme = nil
 local temperature = nil                 -- en °C
@@ -6828,13 +6824,18 @@ local function chercher()              -- tout appareil relié par un Adaptateur
   return autre, nom
 end
 
+-- le signal sort sur les 6 faces et il est renvoyé toutes les 2 secondes
+local dernierEnvoi = -100
 local function sortie(on)
-  if on == envoye then return end
+  if on == envoye and computer.uptime() - dernierEnvoi < 2 then return end
   if not component.isAvailable("redstone") then probleme = "Carte redstone non détectée" return end
-  local ok = true
-  if face >= 0 then ok = pcall(component.redstone.setOutput, face, on and 15 or 0)
-  else for side=0,5 do ok = pcall(component.redstone.setOutput, side, on and 15 or 0) and ok end end
-  if ok then envoye, probleme = on, nil end
+  local ok, err = true, nil
+  for side=0,5 do
+    local reussi, e = pcall(component.redstone.setOutput, side, on and 15 or 0)
+    if not reussi then ok, err = false, e end
+  end
+  if ok then envoye, dernierEnvoi, probleme = on, computer.uptime(), nil
+  else probleme = "Signal redstone refusé : "..tostring(err) end
 end
 
 local function lire()
