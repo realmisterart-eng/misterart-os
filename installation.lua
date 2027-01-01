@@ -18,7 +18,7 @@ end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
 for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 534711 - dejaLa) + 30*1024
+local besoin = math.max(0, 535141 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -5920,7 +5920,9 @@ local NOMS_C = {gpu="Carte graphique", eeprom="EEPROM", internet="Carte internet
   stargate="Porte des étoiles", br_reactor="Réacteur", disk_drive="Lecteur de disquette", filesystem="Disque",
   flux_compressor="Compresseur", air_compressor="Compresseur", modem="Carte réseau", tunnel="Carte liée",
   adapter="Adaptateur", geolyzer="Géoanalyseur", transposer="Transposeur", hologram="Projecteur holographique"}
-local function inventaire()
+-- « getDeviceInfo » fige l'ordinateur une seconde : on ne relit le matériel que s'il change
+local connu
+local function releve()
   local dans, hors, total = {}, {}, 0
   local function ajouter(t, nom)
     for _,v in ipairs(t) do if v.nom == nom then v.n = v.n + 1 return end end
@@ -5954,6 +5956,16 @@ local function inventaire()
     end
   end
   return dans, hors, total
+end
+local function inventaire()
+  local adresses = {}
+  for a in component.list() do adresses[#adresses+1] = a end
+  table.sort(adresses)
+  local signature = table.concat(adresses, " ")
+  if not connu or connu.signature ~= signature then
+    connu = {signature=signature, releve()}
+  end
+  return connu[1], connu[2], connu[3]
 end
 
 ----------------- contenu des fenêtres
