@@ -16,8 +16,11 @@ if computer.totalMemory() < 1048576 then
   return stop("Il faut plus de mémoire : 2 barrettes de niveau 3.5.")
 end
 local disque = component.proxy(computer.getBootAddress())
-if disque.spaceTotal() - disque.spaceUsed() < 460*1024 then
-  return stop("Pas assez de place sur le disque dur (il faut environ 460 Ko libres).")
+local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
+for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
+local besoin = math.max(0, 534711 - dejaLa) + 30*1024
+if disque.spaceTotal() - disque.spaceUsed() < besoin then
+  return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
 
 local source = io.open(ICI, "r")
@@ -51,7 +54,7 @@ for ligne in source:lines() do
   end
 end
 source:close()
-if nombre ~= 20 or dans then
+if nombre ~= 23 or dans then
   return stop("Fichier d'installation incomplet : retéléchargez-le.")
 end
 
@@ -195,7 +198,21 @@ function L.click(x, y)
   end
 end
 
+-- met de côté / remet l'écran en mémoire (quand une application réduite travaille en silence)
+function L.sauver()
+  local t = {C, F, B, oC, oF, oB, L.buttons}
+  C, F, B, oC, oF, oB, L.buttons = {}, {}, {}, {}, {}, {}, {}
+  return t
+end
+function L.restaurer(t) C, F, B, oC, oF, oB, L.buttons = t[1], t[2], t[3], t[4], t[5], t[6], t[7] end
+
+local vu = nil
 function L.flush()
+  local V = package.loaded.misterart_securite
+  if V then
+    if V.cachee then return end                        -- application réduite : rien à l'écran
+    if V.reprise ~= vu then vu = V.reprise oC, oF, oB = {}, {}, {} end
+  end
   for y=0,H-1 do
     local x = 0
     while x < W do
@@ -257,7 +274,7 @@ local CHEMIN = "/etc/misterart.cfg"
 local S = {}
 S.defaut = function()
   return {base="MA BASE", taille=2, jeu=true, reel=true, batterie=true, decalage=1, fond=1, barre=2, cadre=1,
-    veille=5, anim="E", son=true, bip=true, detecteur=true, installees={}, faces={eclairage=2, arc=5, alerte=1, compresseur=4}}
+    pc="", seuil=10, veille=5, anim="E", son=true, bip=true, detecteur=true, installees={}, faces={eclairage=2, arc=5, alerte=1, compresseur=4}}
 end
 function S.lire()
   local cfg = S.defaut()
@@ -295,6 +312,8 @@ local L = require("misterart_lib")
 local unicode = require("unicode")
 local P = {["a"]=0x0F0F0F, ["b"]=0xE1E1E1, ["c"]=0xFF9100, ["d"]=0xA5A5A5, ["e"]=0x0048BF, ["f"]=0x3391FF, ["g"]=0xCCFFFF, ["h"]=0xFFDA00, ["i"]=0xFFFFBF, ["j"]=0xCC6D00, ["k"]=0xC3C3C3, ["l"]=0x787878, ["m"]=0x4B4B4B, ["n"]=0x878787, ["o"]=0xD2D2D2, ["p"]=0xFFFF7F, ["q"]=0x5A5A5A, ["r"]=0xFFFFFF, ["s"]=0x696969, ["t"]=0xF0F0F0, ["u"]=0x99B6BF, ["v"]=0xCCDAFF, ["w"]=0xCCFFBF, ["x"]=0x33B63F, ["y"]=0x99FFBF, ["z"]=0xCC0000, ["A"]=0xCC483F, ["B"]=0x969696, ["C"]=0xFF917F, ["D"]=0xFFB600, ["E"]=0xB4B4B4}
 local D = {
+e2pz={"......aaaaaaaaaaa.......",".....aacccccccccaa......","....accacccccccacca.....","...acccacccccccaccca....","..acccccaaaaaaaccccca...",".acccccaacccccaaccccca..","aaccccaccacccaccaccccaa.","acaacacccaaaaacccacaaca.","acccaaccacacacaccaaccca.","acccacaaccaaaccaacaccca.","acccaccaaaazzaaaccaccca.","acccaccacazzzzaaccaccca.","acccaccaaazzzzaaccaccca.","acccacaaccazzacaacaccca.","acccaaccacaaacaccaaccca.","acaacacccaaaaacccacaaca.","aaccccaccacccaccaccccaa.",".acccccaacccccaaccccca..","..acccccaaaaaaaccccca...","...acccacccccccaccca....","....accacccccccacca.....",".....aacccccccccaa......","......aaaaaaaaaaa.......","........................"},
+rapport={"........................","........aaaaaaaa........","........alllllla........","....aaaaallllllaaaaa....","....aDDDaaaaaaaaDDDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrreeeeeeeerrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrzzzzzzzzrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDDDDDDDDDDDDDDa....","....aaaaaaaaaaaaaaaa...."},
 central={"........................","...aaaaaaaaaaaaaaaaaa...","...akkkkkkkkkkkkkkkka...","...akkkkkkkkkkkkkkkka...","...akkaaaaaaaaaaaakka...","...akkaeeeeeeeeeeakka...","...akkaegggeeeeeeakka...","...akkaeeeeeeeeeeakka...","...akkaeeeeeeeeeeakka...","...akkaeeeeeeeeeeakka...","...akkaaaaaaaaaaaakka...","...akkkkkkkkkkkkkkkka...","...akkkkkkkkkkkkkkkka...","...aaaaaaaaaaaaaaaaaa...","...........aa...........","...........aa...........","...........aa...........","...aaaaaaaaaaaaaaaaaa...","...aa......aa......aa...",".aaaaaa..aaaaaa..aaaaaa.",".affffa..affffa..affffa.",".affffa..affffa..affffa.",".affffa..affffa..affffa.",".aaaaaa..aaaaaa..aaaaaa."},
 porte={"........................",".........aaaaaa.........",".......aabbccbbaa.......","......abbbbccbbbba......","...aaabbbddddddbbdaa....","..accbbdddddddddddcca...","..accbddddeeeeddddcca...","..abbdddeeeeeeeeddddda..","..abbddeeeffffeeedddda..",".abbdddeefgggffeeddddda.",".abbddeeffgggfffeedddda.",".abbddeeffgggfffeedddda.",".abbddeeffffffffeedddda.",".abbddeeffffffffeedddda.",".accdddeeffffffeeddccda.",".accbddeeeffffeeeddcca..","..abddddeeeeeeeeddddda..","...addddddeeeedddddda...","....adddddddddddddda....",".....accdddddddccda.....",".....accdddddddcca......","......aaaddddddaa.......",".........aaaaaa.........","........................"},
 eclairage={"........................","..........aaaa..........","........aahhhhaa........",".......ahhhhhhhha.......","......ahiiihhhhhha......",".....ahiiiiihhhhhha.....",".....ahiiiiihhhhhha.....","....ahhiiiiihhhhhhha....","....ahhhiiihhhhhhhha....","....ahhhhhhhhhhhhhha....","....ahhhhhjjjjhhhhha....",".....ahhhhjhhjhhhha.....",".....ahhhhjhhjhhhha.....","......ahhhjhhjhhha......","......ahhhjhhjhhha......",".......ahhjhhjhha.......",".......ahhjhhjhha.......",".......akkkkkkkka.......",".......alllllllla.......",".......akkkkkkkka.......",".......alllllllla.......","........aammmmaa........","..........aaaa..........","........................"},
@@ -2322,7 +2341,7 @@ local computer = require("computer")
 local unicode = require("unicode")
 local serialization = require("serialization")
 
-local V = {mode=nil, bouton=nil, bip=true}
+local V = {mode=nil, bouton=nil, bip=true, reprise=0, cachee=false}
 local FICHIER = "/etc/misterart_session.cfg"
 local BL, NOIR, GR, NV, ROUGE, VERT, JAUNE = 0xFFFFFF, 0x000000, 0xC3C3C3, 0x000080, 0x990000, 0x66FF40, 0xFFDB00
 
@@ -2462,6 +2481,7 @@ local function fermerCalque()
   else
     if calque and (calque.w0 ~= 160 or calque.h0 ~= 50) then g.setResolution(calque.w0, calque.h0) end
     V.aRedessiner = true
+    V.reprise = V.reprise + 1                       -- les applications redessinent tout
   end
   if calque and calque.fg then g.setForeground(calque.fg, calque.fp) g.setBackground(calque.bg, calque.bp) end
   calque = nil
@@ -2648,6 +2668,7 @@ local function saisieSignal(s)
 end
 
 ---------------------------------------------------------------- alertes d'énergie
+local fermerAlerte
 local vu20, vu10, dernierTest = false, false, -10
 function V.energie()
   local ok, p = pcall(function() return 100*computer.energy()/computer.maxEnergy() end)
@@ -2667,7 +2688,7 @@ local function alerte(pct)
   end)
   if V.bip then pcall(computer.beep, 880, 0.15) pcall(computer.beep, 880, 0.15) end
 end
-local function fermerAlerte() V.mode = nil fermerCalque() end
+function fermerAlerte() V.mode = nil fermerCalque() end
 local function surveiller()
   if computer.uptime() - dernierTest < 2 then return end
   dernierTest = computer.uptime()
@@ -2684,9 +2705,56 @@ local function surveiller()
   end
 end
 
+---------------------------------------------------------------- « Sonner » : cet ordinateur se fait repérer
+local sonFin, sonProchain, sonNom = 0, 0, ""
+local function dessinerSonnerie()
+  bloc(40, 13, 80, 24, JAUNE)
+  centre(40, 80, 17, "♪   BIP !  BIP !   ♪", NOIR, JAUNE)
+  centre(40, 80, 22, "C'EST MOI :", NOIR, JAUNE)
+  centre(40, 80, 26, sonNom, ROUGE, JAUNE)
+  centre(40, 80, 33, "(un clic arrête la sonnerie)", NOIR, JAUNE)
+end
+local function finSonnerie() V.mode = nil fermerCalque() end
+function V.sonner(nom)
+  if V.mode == "verrou" or V.mode == "arret" or V.mode == "bloque" then
+    pcall(computer.beep, 880, 0.4) pcall(computer.beep, 880, 0.4) return
+  end
+  if V.mode == "alerte" or V.mode == "e2pz" then fermerAlerte() end
+  sonNom, sonFin, sonProchain = nom, computer.uptime() + 10, 0
+  if V.mode ~= "sonne" then V.mode = "sonne" ouvrirCalque() end
+  surEcran(dessinerSonnerie)
+end
+
+---------------------------------------------------------------- alerte « E2PZ faibles » (PC CENTRAL)
+function V.alerteE2PZ(pct, seuil)
+  if V.mode ~= nil then return false end
+  V.mode = "e2pz"
+  ouvrirCalque()
+  surEcran(function()
+    bloc(35, 18, 92, 13, ROUGE)
+    centre(34, 92, 20, "⚠  ATTENTION : E2PZ FAIBLES  ⚠", BL, ROUGE)
+    centre(34, 92, 23, "Il reste "..pct.." %  (seuil choisi : "..seuil.." %)", BL, ROUGE)
+    bouton(68, 27, 24, "OK, j'ai vu", 0xD2D2D2, NOIR)
+  end)
+  if V.bip then pcall(computer.beep, 660, 0.3) pcall(computer.beep, 440, 0.4) end
+  return true
+end
+
+---------------------------------------------------------------- bouton « réduire » sur les applications
+local REDUIRE = {x=158, y=0}
+local function dessinerReduire()
+  local g = gpu()
+  local fg, fp, bg, bp
+  if g.getForeground then fg, fp = g.getForeground() bg, bp = g.getBackground() end
+  bloc(REDUIRE.x, REDUIRE.y, 2, 2, GR)
+  txt(REDUIRE.x, REDUIRE.y+1, "▬▬", NOIR, GR)
+  if fg then g.setForeground(fg, fp) g.setBackground(bg, bp) end
+end
+
 ---------------------------------------------------------------- la blague, sur n'importe quel écran
 -- L'écran est photographié avant et remis exactement après, quelle que soit l'application.
 local finBlague = -10
+local dernierReduire = 0
 local function jouerBlague()
   V.blague = nil
   if computer.uptime() - finBlague < 5 then return end
@@ -2779,9 +2847,39 @@ local function traiter(s)
           or (nom == "key_down" and s[4] == 28) then fermerAlerte() end
       return true
     end
+  elseif V.mode == "sonne" then
+    local fini = computer.uptime() >= sonFin
+    if SAISIES[nom] and monEcran(s) then
+      if nom == "touch" or nom == "key_down" then fini = true end
+      if fini then finSonnerie() end
+      return true
+    end
+    if fini then finSonnerie()
+    elseif computer.uptime() >= sonProchain then
+      sonProchain = computer.uptime() + 1
+      pcall(computer.beep, 988, 0.12) pcall(computer.beep, 1319, 0.12)
+    end
+  elseif V.mode == "e2pz" then
+    if SAISIES[nom] and monEcran(s) then
+      if (nom == "touch" and s[3]-1 >= 68 and s[3]-1 < 92 and s[4]-1 >= 27 and s[4]-1 <= 29)
+          or (nom == "key_down" and s[4] == 28) then fermerAlerte() end
+      return true
+    end
   elseif V.mode == "bloque" then
     if SAISIES[nom] and monEcran(s) then return true end
-  elseif V.bouton and not V.bouton.texte and V.actif() then
+  end
+  local apps = package.loaded.misterart_apps
+  if V.mode == nil and apps and apps.co and not V.cachee then      -- une application est à l'écran
+    if nom == "touch" and monEcran(s) and s[3]-1 >= REDUIRE.x and s[4]-1 < REDUIRE.y+2 then
+      apps.reduire = true
+      return true
+    end
+    if computer.uptime() - dernierReduire >= 0.4 then
+      dernierReduire = computer.uptime()
+      dessinerReduire()
+    end
+  end
+  if V.mode == nil and V.bouton and not V.bouton.texte and V.actif() then
     local b = V.bouton
     if nom == "touch" and monEcran(s) and s[3]-1 >= b.x+4 and s[3]-1 < b.x+9 and s[4]-1 >= b.y and s[4]-1 < b.y+3 then
       V.verrouiller()
@@ -2815,6 +2913,11 @@ function V.installer()
   if not ok then origine = nil return false end
   tirer = origine
   racine.pull = function(t, delai)
+    local apps = package.loaded.misterart_apps
+    if apps then
+      if apps.doitCeder() then coroutine.yield() return end     -- l'application passe dans la barre
+      pcall(apps.tourner)                                       -- les applications réduites travaillent
+    end
     if delai == nil or delai > 1 then delai = 1 end
     local s = table.pack(origine(t, delai))
     local bien, avale = pcall(traiter, s)
@@ -3352,6 +3455,28 @@ local function couperComp()
   if presenteComp() then R.comp.marche, R.comp.fond = false, false sortie(false) end
 end
 
+---------------------------------------------------------------- hub d'E2PZ
+local function etatHub()
+  local e = require("misterart_e2pz").lire()
+  if not e then return {etat="Ne répond pas", niveau="alerte", info="Vérifier le câble"} end
+  local n, somme, valeurs = 0, 0, {}
+  for i=1,e.taille do
+    local p = e.pct[i]
+    if p then n, somme = n + 1, somme + p end
+    valeurs[#valeurs+1] = {nom="E2PZ "..i, texte=not e.present[i] and "vide" or p and (p.." %") or "-- %", part=p and p/100}
+  end
+  local pct = n > 0 and math.floor(somme/n + 0.5) or nil
+  local etat = e.mouvement and "En mouvement" or e.engage and "Engagés" or "Désengagés"
+  return {etat=etat, niveau=e.engage and "ok" or "arret", info=pct and ("Réserve : "..pct.." %") or "Réserve illisible",
+    pct=pct, valeurs=valeurs,
+    actions = e.mouvement and {} or {e.engage and {"Désengager", "desengager"} or {"Engager", "engager"}}}
+end
+local function commanderHub(action)
+  local M = require("misterart_e2pz")
+  local e = M.lire()
+  if e and not e.mouvement and ((action == "engager" and not e.engage) or (action == "desengager" and e.engage)) then M.basculer() end
+end
+
 ---------------------------------------------------------------- envoi et réception
 local MACHINES = {
   reacteur = {composant="br_reactor", etat=etatReacteur,
@@ -3360,6 +3485,7 @@ local MACHINES = {
   eclairage = lampes(ECLAIRAGE),
   arc = lampes(ARC),
   compresseur = {etat=etatComp, commander=commanderComp, presente=presenteComp},
+  hub = {composant="zpmhub", etat=etatHub, commander=commanderHub},
 }
 
 local function presente(m)
@@ -3428,6 +3554,8 @@ local function mesMachines()
   for id,m in pairs(MACHINES) do if presente(m) then ids[#ids+1] = id end end
   return ids
 end
+
+R.mesMachines = mesMachines
 
 -- « ids » : les machines de cet ordinateur ; « statut » : où en est sa mise à jour
 function R.annoncerMaj(central, statut)
@@ -5011,6 +5139,439 @@ return {
   {7,12,0x000000,0x664900,"a0"}},
 }
 --@@FIN
+--@@FICHIER /usr/lib/misterart_base.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- La vie commune de la base, en arrière-plan : noms des ordinateurs, « Sonner », messages,
+-- rapport (gardé par le PC CENTRAL), alerte E2PZ et « Je pars ».
+local component = require("component")
+local computer = require("computer")
+local event = require("event")
+local filesystem = require("filesystem")
+local serialization = require("serialization")
+local S = require("misterart_reglages")
+
+local PORT, PORT_ETAT, MARQUE = 4210, 4211, "MOS1"
+local F_PCS, F_MSG, F_RAPPORT, F_DEPART = "/etc/misterart_pcs.cfg", "/etc/misterart_messages.cfg",
+  "/etc/misterart_rapport.cfg", "/etc/misterart_depart.cfg"
+local EN_LIGNE = 30                          -- secondes sans nouvelles : « Pas de réponse »
+local B = {etats={}, rapport=nil, rapportDemande=nil}
+
+local function lireFichier(chemin)
+  local f = io.open(chemin, "r")
+  if not f then return {} end
+  local ok, t = pcall(serialization.unserialize, f:read("*a"))
+  f:close()
+  return ok and type(t) == "table" and t or {}
+end
+local function ecrireFichier(chemin, t)
+  local f = io.open(chemin, "w")
+  if not f then return false end
+  f:write(serialization.serialize(t)) f:close()
+  return true
+end
+local function propre(v, n)
+  if type(v) ~= "string" and type(v) ~= "number" then return "" end
+  local s = tostring(v):gsub("%c", " ")
+  local u = require("unicode")
+  return u.sub(s, 1, n)
+end
+
+local cfg = S.lire()
+function B.recharger() cfg = S.lire() B.annoncer() end
+function B.central() return cfg.installees.central == true end
+function B.nom() return cfg.pc ~= "" and cfg.pc or "Ordinateur sans nom" end
+
+-- heure réelle (le jeu ne la donne qu'à travers la date d'un fichier)
+function B.temps()
+  local f = io.open("/tmp/.heure", "w")
+  if f then f:write("") f:close() end
+  local ok, t = pcall(filesystem.lastModified, "/tmp/.heure")
+  return (ok and t or 0)//1000 + (cfg.decalage or 0)*3600
+end
+local function heure(t) return string.format("%02d:%02d", (t//3600) % 24, (t//60) % 60) end
+local function dateHeure(t)
+  local ok, s = pcall(os.date, "!%d/%m  %H:%M", t)
+  return ok and type(s) == "string" and s or heure(t)
+end
+
+local function modem()
+  if not component.isAvailable("modem") then return nil end
+  return component.modem
+end
+local function diffuser(...)
+  local m = modem()
+  if m then pcall(m.broadcast, PORT, MARQUE, ...) end
+end
+local function envoyer(a, ...)
+  local m = modem()
+  if m then pcall(m.send, a, PORT, MARQUE, ...) end
+end
+
+---------------------------------------------------------------- les ordinateurs de la base
+local connus = lireFichier(F_PCS)            -- adresse -> {nom, machines}
+local vus = {}                               -- adresse -> heure du dernier signe de vie
+
+function B.annoncer()
+  local reseau = require("misterart_reseau")
+  diffuser("pc", cfg.pc, serialization.serialize(reseau.mesMachines()))
+end
+function B.ordinateurs()                     -- les autres ordinateurs, triés par nom
+  local liste = {}
+  for a,p in pairs(connus) do
+    liste[#liste+1] = {adresse=a, nom=p.nom ~= "" and p.nom or "Ordinateur sans nom", machines=p.machines or {},
+      enLigne = vus[a] ~= nil and computer.uptime() - vus[a] < EN_LIGNE}
+  end
+  table.sort(liste, function(x, y) if x.nom == y.nom then return x.adresse < y.adresse end return x.nom < y.nom end)
+  return liste
+end
+function B.nomDe(a)
+  local p = connus[a]
+  return p and p.nom ~= "" and p.nom or "Ordinateur sans nom"
+end
+function B.oublier(a) connus[a], vus[a] = nil, nil ecrireFichier(F_PCS, connus) end
+
+local function presence(a, nom, machines)
+  local ok, ids = pcall(serialization.unserialize, type(machines) == "string" and machines or "{}")
+  local liste = {}
+  if ok and type(ids) == "table" then for _,id in pairs(ids) do liste[#liste+1] = propre(id, 20) end end
+  table.sort(liste)
+  nom = propre(nom, 20)
+  vus[a] = computer.uptime()
+  local p = connus[a]
+  if not p or p.nom ~= nom or table.concat(p.machines or {}, ",") ~= table.concat(liste, ",") then
+    connus[a] = {nom=nom, machines=liste}
+    ecrireFichier(F_PCS, connus)
+  end
+end
+
+function B.sonner(a) envoyer(a, "sonne") end
+
+---------------------------------------------------------------- messages
+local messages = lireFichier(F_MSG)
+messages.liste, messages.nonlu = messages.liste or {}, messages.nonlu or {}
+
+local function ajouterMessage(m)
+  table.insert(messages.liste, m)
+  while #messages.liste > 60 do table.remove(messages.liste, 1) end
+  ecrireFichier(F_MSG, messages)
+end
+-- conv : "tous" ou l'adresse d'un ordinateur
+function B.conversation(conv)
+  local t = {}
+  for _,m in ipairs(messages.liste) do if m.conv == conv then t[#t+1] = m end end
+  return t
+end
+function B.nonLu(conv)
+  if conv then return messages.nonlu[conv] == true end
+  return next(messages.nonlu) ~= nil
+end
+function B.lu(conv)
+  if messages.nonlu[conv] then messages.nonlu[conv] = nil ecrireFichier(F_MSG, messages) end
+end
+function B.ecrire(conv, texte)
+  texte = propre(texte, 120)
+  if texte == "" then return false, "Écris d'abord ton message." end
+  if not modem() then return false, "Il faut une carte sans fil." end
+  if conv == "tous" then diffuser("msgtous", cfg.pc, texte)
+  else
+    if not (vus[conv] and computer.uptime() - vus[conv] < EN_LIGNE) then
+      return false, B.nomDe(conv).." ne répond pas : message non envoyé."
+    end
+    envoyer(conv, "msg", cfg.pc, texte)
+  end
+  ajouterMessage({conv=conv, moi=true, texte=texte, h=heure(B.temps())})
+  return true
+end
+local function recevoirMessage(a, conv, nom, texte)
+  ajouterMessage({conv=conv, nom=(propre(nom, 20) ~= "" and propre(nom, 20) or "Ordinateur sans nom"),
+    texte=propre(texte, 120), h=heure(B.temps())})
+  messages.nonlu[conv] = true
+  ecrireFichier(F_MSG, messages)
+  pcall(computer.beep, 1047, 0.1) pcall(computer.beep, 1568, 0.1)
+end
+
+---------------------------------------------------------------- rapport
+local journal = lireFichier(F_RAPPORT)        -- le plus récent en premier
+
+function B.noter(qui, texte, alerte)
+  if not B.central() then return end
+  table.insert(journal, 1, {d=dateHeure(B.temps()), q=propre(qui, 20), t=propre(texte, 60), a=alerte or nil})
+  while #journal > 100 do table.remove(journal) end
+  ecrireFichier(F_RAPPORT, journal)
+end
+-- renvoie la liste, ou nil tant que le PC CENTRAL n'a pas répondu
+function B.lireRapport()
+  if B.central() then return journal end
+  return B.rapport
+end
+function B.demanderRapport()
+  if B.central() then return end
+  B.rapport, B.rapportDemande = nil, computer.uptime()
+  diffuser("rapport?")
+end
+local function repondreRapport(a)
+  local t = {}
+  for i=1,math.min(40, #journal) do t[i] = journal[i] end
+  envoyer(a, "rapport", serialization.serialize(t))
+end
+
+---------------------------------------------------------------- PC CENTRAL : ce que disent les machines
+local NOMS = {porte="Porte des étoiles", reacteur="Réacteur", compresseur="Compresseur", eclairage="Éclairage",
+  arc="Lampes arc", hub="Hub d'E2PZ"}
+local e2pzDit = false
+
+local function surveiller(a, id, t)
+  local avant = B.etats[id]
+  B.etats[id] = {adresse=a, t=computer.uptime(), etat=t.etat, niveau=t.niveau, info=t.info,
+    pct=tonumber(t.pct), pieces=t.pieces, comp=t.comp}
+  local qui = B.nomDe(a)
+  if id == "hub" then
+    local pct = tonumber(t.pct)
+    if pct and pct < cfg.seuil then
+      if not e2pzDit then
+        e2pzDit = true
+        B.noter(qui, "E2PZ faibles : "..pct.." %", true)
+        B.alerteE2PZ = pct
+      end
+    elseif pct and pct > cfg.seuil + 2 then e2pzDit, B.alerteE2PZ = false, nil end
+  end
+  if not avant or (avant.etat == t.etat and avant.niveau == t.niveau) then return end
+  local e = tostring(t.etat)
+  if id == "porte" then
+    if e == "Vortex ouvert" then B.noter(qui, "Porte ouverte (appel sortant)")
+    elseif e == "Appel entrant" then B.noter(qui, "Appel entrant", true)
+    elseif e == "Au repos" and (avant.etat == "Vortex ouvert" or avant.etat == "Appel entrant") then B.noter(qui, "Porte refermée") end
+  elseif id == "reacteur" and (e == "En marche" or e == "À l'arrêt") and avant.etat ~= t.etat then
+    B.noter(qui, e == "En marche" and "Réacteur démarré" or "Réacteur arrêté")
+  elseif id == "compresseur" and t.niveau ~= "alerte" then
+    -- en mode automatique il s'arrête et repart sans cesse : on ne note que le manuel
+    if type(t.comp) == "table" and not t.comp.auto and avant.etat ~= t.etat then
+      B.noter(qui, e == "En marche" and "Compresseur mis en marche" or "Compresseur arrêté")
+    end
+  elseif t.niveau == "alerte" then
+    B.noter(qui, (NOMS[id] or id).." : "..e, true)
+  elseif id == "eclairage" or id == "arc" or id == "hub" then
+    B.noter(qui, (NOMS[id]).." : "..e)
+  end
+end
+
+---------------------------------------------------------------- « Je pars » / « Je rentre »
+local depart = lireFichier(F_DEPART)          -- {parti, lum, arc, comp}
+local compte = nil                            -- heure de la coupure
+
+local function ordre(id, action)
+  local d = B.etats[id]
+  if not d or computer.uptime() - d.t > EN_LIGNE then return false end
+  envoyer(d.adresse, "ordre", id, action)
+  return true
+end
+local function allumees(id)
+  local t, d = {}, B.etats[id]
+  if d and type(d.pieces) == "table" then
+    for i=1,16 do if type(d.pieces[i]) == "table" and d.pieces[i].on then t[#t+1] = i end end
+  end
+  return t
+end
+local function couper()
+  compte = nil
+  local d = B.etats.compresseur
+  depart = {parti=true, lum=allumees("eclairage"), arc=allumees("arc"),
+    comp={auto = d and type(d.comp) == "table" and d.comp.auto == true, marche = d ~= nil and d.etat == "En marche"}}
+  ecrireFichier(F_DEPART, depart)
+  local absents = {}
+  for _,v in ipairs({{"eclairage", "tout_off"}, {"arc", "tout_off"}, {"compresseur", "arret"}}) do
+    if B.etats[v[1]] and not ordre(v[1], v[2]) then absents[#absents+1] = NOMS[v[1]] end
+  end
+  B.noter(B.nom(), "Départ : éclairage, arcs et compresseur coupés")
+  if #absents > 0 then B.noter(B.nom(), "Pas de réponse : "..table.concat(absents, ", "), true) end
+  pcall(computer.beep, 523, 0.4)
+end
+function B.partir(secondes)
+  if secondes <= 0 then couper() else compte = computer.uptime() + secondes end
+end
+function B.annulerDepart() compte = nil end
+function B.restant() return compte and math.max(0, math.ceil(compte - computer.uptime())) end
+function B.parti() return depart.parti == true end
+function B.rentrer()
+  if not depart.parti then return end
+  for _,id in ipairs({"eclairage", "arc"}) do
+    for _,i in ipairs(depart[id == "eclairage" and "lum" or "arc"] or {}) do ordre(id, "on:"..i) end
+  end
+  if depart.comp and depart.comp.auto then ordre("compresseur", "auto")
+  elseif depart.comp and depart.comp.marche then ordre("compresseur", "marche") end
+  depart = {}
+  ecrireFichier(F_DEPART, depart)
+  B.noter(B.nom(), "Retour : tout est rallumé")
+end
+
+---------------------------------------------------------------- réception
+local function recevoir(_, _, a, port, _, marque, genre, p1, p2)
+  if marque ~= MARQUE then return end
+  if port == PORT_ETAT then
+    if genre == "etat" and B.central() and NOMS[p1] and type(p2) == "string" then
+      local ok, t = pcall(serialization.unserialize, p2)
+      if ok and type(t) == "table" then surveiller(a, p1, t) end
+    end
+    return
+  end
+  if port ~= PORT then return end
+  if genre == "pc" then presence(a, p1, p2)
+  elseif genre == "sonne" then
+    local secu = package.loaded.misterart_securite
+    if secu then secu.sonner(B.nom()) end
+  elseif genre == "msg" then recevoirMessage(a, a, p1, p2)
+  elseif genre == "msgtous" then recevoirMessage(a, "tous", p1, p2)
+  elseif genre == "rapport?" and B.central() then repondreRapport(a)
+  elseif genre == "rapport" and B.rapportDemande and type(p1) == "string" then
+    local ok, t = pcall(serialization.unserialize, p1)
+    if ok and type(t) == "table" then B.rapport = t end
+  end
+end
+
+---------------------------------------------------------------- battement
+local dernierAnnonce = -100
+local function battement()
+  local t = computer.uptime()
+  if t - dernierAnnonce >= 8 then dernierAnnonce = t B.annoncer() end
+  if compte and t >= compte then couper() end
+  if B.alerteE2PZ then
+    local secu = package.loaded.misterart_securite
+    if secu and secu.alerteE2PZ(B.alerteE2PZ, cfg.seuil) then B.alerteE2PZ = nil end
+  end
+end
+
+local minuterie
+function B.demarrer()
+  local m = modem()
+  if minuterie or not m then return end
+  m.open(PORT)
+  if B.central() then m.open(PORT_ETAT) end
+  if m.isWireless and m.isWireless() then m.setStrength(400) end
+  event.listen("modem_message", recevoir)
+  minuterie = event.timer(1, function() pcall(battement) end, math.huge)
+end
+function B.arreter()
+  if not minuterie then return end
+  event.cancel(minuterie)
+  event.ignore("modem_message", recevoir)
+  minuterie = nil
+end
+return B
+--@@FIN
+--@@FICHIER /usr/lib/misterart_apps.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Les applications ouvertes. Chacune tourne dans sa propre « case » : on peut la réduire
+-- dans la barre du bas sans la fermer ; elle continue alors à travailler sans rien afficher.
+local component = require("component")
+local computer = require("computer")
+local shell = require("shell")
+
+local A = {liste={}, co=nil, cachee=false, reduire=false}
+local enTravail, dernier = false, 0
+
+local function securite() return require("misterart_securite") end
+
+-- le programme a ses propres variables, comme lorsqu'il est lancé par OpenOS
+local function charger(chemin)
+  local env = setmetatable({}, {__index=_G})
+  env.load = function(code, nom, mode, e) return load(code, nom, mode, e or env) end
+  env.loadfile = function(f, mode, e) return loadfile(f, mode or "t", e or env) end
+  env.dofile = function(f)
+    local g, err = env.loadfile(f)
+    if not g then error(err, 0) end
+    return g()
+  end
+  return loadfile(chemin, "t", env)
+end
+
+local function terminee(ok, err)                  -- un « os.exit » n'est pas une erreur
+  if ok then return nil end
+  if type(err) == "table" then return nil end
+  return tostring(err)
+end
+
+function A.trouver(id)
+  for i,e in ipairs(A.liste) do if e.id == id then return e, i end end
+end
+local function retirer(e)
+  local _, i = A.trouver(e.id)
+  if i then table.remove(A.liste, i) end
+  if e.id == "porte" then _G.misterartPorteCachee = nil end
+end
+
+-- met l'application à l'écran jusqu'à ce qu'elle se ferme ou soit réduite
+function A.reprendre(e)
+  local V = securite()
+  local avant = shell.getWorkingDirectory()
+  if e.dossier then shell.setWorkingDirectory(e.dossier) end
+  local revient = e.reduite
+  e.reduite = false
+  if e.id == "porte" then _G.misterartPorteCachee = nil end
+  V.placer(e.bouton)
+  V.cachee, V.reprise = false, V.reprise + 1
+  A.co, A.cachee, A.reduire = e.co, false, false
+  if revient and e.id == "porte" then computer.pushSignal("misterart_reprise") end
+  local ok, err = coroutine.resume(e.co)
+  A.co, A.reduire = nil, false
+  local bouton = V.bouton
+  V.placer(nil)
+  shell.setWorkingDirectory(avant)
+  local gpu = component.gpu
+  gpu.setResolution(160, 50)
+  gpu.setBackground(0x000000) gpu.setForeground(0xFFFFFF)
+  if coroutine.status(e.co) == "dead" then
+    retirer(e)
+    return "fermee", terminee(ok, err)
+  end
+  e.reduite, e.bouton = true, bouton
+  if e.id == "porte" then _G.misterartPorteCachee = true end
+  return "reduite"
+end
+
+function A.ouvrir(app, bouton)
+  local prog, err = charger(app.chemin)
+  if not prog then return "fermee", err end
+  local e = {id=app.id, nom=app.nom, dossier=app.dossier, bouton=bouton, co=coroutine.create(prog)}
+  A.liste[#A.liste+1] = e
+  return A.reprendre(e)
+end
+
+-- appelé quand l'application à l'écran attend un évènement : doit-elle passer dans la barre ?
+function A.doitCeder()
+  return A.co ~= nil and (A.cachee or A.reduire) and coroutine.running() == A.co and coroutine.isyieldable()
+end
+
+-- les applications réduites font un tour de travail, sans rien dessiner
+function A.tourner()
+  if enTravail or computer.uptime() - dernier < 0.5 then return end
+  local reduites = {}
+  for _,e in ipairs(A.liste) do
+    if e.reduite and coroutine.status(e.co) == "suspended" then reduites[#reduites+1] = e end
+  end
+  if #reduites == 0 then return end
+  enTravail, dernier = true, computer.uptime()
+  local V = securite()
+  local L = require("misterart_lib")
+  local co, cachee, reduire, bouton, visible = A.co, A.cachee, A.reduire, V.bouton, V.cachee
+  for _,e in ipairs(reduites) do
+    local ecran = L.sauver()
+    A.co, A.cachee, V.cachee = e.co, true, true
+    V.placer(e.bouton)
+    local ok, err = coroutine.resume(e.co)
+    e.bouton = V.bouton
+    L.restaurer(ecran)
+    if coroutine.status(e.co) == "dead" then
+      retirer(e)
+      A.erreur = terminee(ok, err)
+    end
+  end
+  A.co, A.cachee, A.reduire, V.cachee = co, cachee, reduire, visible
+  V.placer(bouton)
+  enTravail = false
+end
+
+return A
+--@@FIN
 --@@FICHIER /usr/bin/misterart.lua
 -- Misterart OS : créé par LeMisterart et IA Claude
 --[[
@@ -5038,6 +5599,8 @@ local logo = require("misterart_logo")
 local veille = require("misterart_veille")
 local securite = require("misterart_securite")
 local reseau = require("misterart_reseau")
+local base = require("misterart_base")
+local apps = require("misterart_apps")
 
 local mode = ...            -- "boot" : lancement à l'allumage
 -- une mise à jour a été téléchargée : on l'installe avant tout le reste
@@ -5170,20 +5733,24 @@ local APPS = {
   {id="reacteur", nom="Réacteur", chemin="/usr/misterart/reacteur.lua"},
   {id="labo", nom="Laboratoire", chemin="/usr/misterart/labo.lua"},
   {id="compresseur", nom="Compresseur", chemin="/usr/misterart/compresseur.lua"},
+  {id="e2pz", nom="E2PZ", chemin="/usr/misterart/e2pz_app.lua", besoin="zpmhub", manque="Aucun hub d'E2PZ relié à cet ordinateur."},
 }
 -- place du bouton cadenas dans chaque application (le réacteur la choisit selon son style)
-local CADENAS = {eclairage={x=120, y=0}, arc={x=120, y=0}, labo={x=135, y=0}, compresseur={x=135, y=0}, central={x=135, y=0}}
+local CADENAS = {eclairage={x=120, y=0}, arc={x=120, y=0}, labo={x=135, y=0}, compresseur={x=135, y=0}, central={x=118, y=0}, e2pz={x=135, y=0}}
 local DESCRIPTIONS = {central="Toute la base", porte="Just Stargate", eclairage="Lampes de la base", arc="Projecteurs",
-  reacteur="Extreme Reactors", labo="Cultures et recherche", compresseur="Air comprimé"}
+  reacteur="Extreme Reactors", labo="Cultures et recherche", compresseur="Air comprimé",
+  e2pz="Centrale des Anciens"}
 local running, menu, message = true, false, nil
+local selection, dernierClic = nil, 0       -- icône en surbrillance, heure du clic
 local cadenasVue = nil
 local fenetres, glisse = {}, nil            -- fenêtres ouvertes (la dernière est au-dessus)
-local vue = "bureau"
+local vue, reglagesReduits = "bureau", false
 local FONDS  = {0x006D80, 0x004980, 0x004900, 0x330049, 0x660000, 0x996D00, 0x1E1E1E, 0x787878}
 local BARRES = {0x004980, 0xC3C3C3, 0x004900, 0x330049, 0x660000, 0x996D00, 0x006D80, 0x787878}
 local CADRES = {0x000080, 0x1E1E1E, 0x004900, 0x330049, 0x660000, 0x996D00, 0x006D80, 0x787878}
 
 local edit, props, saisie, info = nil, false, nil, nil
+local saisieCle = "base"                    -- quel nom est en train d'être écrit
 local saisieMin, dossier, histo, pos, deroule, recherche = nil, 0, {0}, 1, nil, nil
 local onglet, compte = 1, nil              -- onglet ouvert, fenêtre « Session »
 local dernier = computer.uptime()           -- dernier clic ou dernière touche
@@ -5204,6 +5771,7 @@ local function veiller(anim, essai)
 end
 
 local function ouvrirParametres()
+  if reglagesReduits then vue, reglagesReduits = "parametres", false return end
   edit = S.lire()
   vue = "parametres"
   dossier, histo, pos, deroule, recherche = 0, {0}, 1, nil, nil
@@ -5211,23 +5779,33 @@ local function ouvrirParametres()
   saisie, saisieMin, props, info = nil, nil, false, nil
 end
 
-local function lancer(app)
-  if app.besoin and not component.isAvailable(app.besoin) then message = app.manque return end
-  if not filesystem.exists(app.chemin) then message = "Programme introuvable : relancez l'installation." return end
-  L.liberer()
-  local avant = shell.getWorkingDirectory()
-  if app.dossier then shell.setWorkingDirectory(app.dossier) end
-  securite.placer(CADENAS[app.id])
-  cadenasVue = nil
-  local ok, err = shell.execute(app.chemin)
+local function apresApplication(etat, err)
   securite.placer(nil)
-  shell.setWorkingDirectory(avant)
+  cadenasVue = nil
   gpu.setResolution(160, 50)
   gpu.setBackground(0x000000) gpu.setForeground(0xFFFFFF)
   L.invalidate()
-  if not ok and err then message = unicode.sub(tostring(err), 1, 130) end
+  if err then message = unicode.sub(err, 1, 96) end
   cfg = S.lire()
+  base.recharger()
   dernier = computer.uptime()
+end
+local function reprendre(e)
+  menu, message, selection = false, nil, nil
+  L.liberer()
+  apresApplication(apps.reprendre(e))
+end
+local function lancer(app)
+  local e = apps.trouver(app.id)
+  if e then return reprendre(e) end                   -- déjà ouverte, réduite dans la barre
+  if app.besoin and not component.isAvailable(app.besoin) then message = app.manque return end
+  if not filesystem.exists(app.chemin) then message = "Programme introuvable : relancez l'installation." return end
+  if #apps.liste > 0 and computer.freeMemory() < 350*1024 then
+    message = "Pas assez de mémoire : ferme d'abord une application réduite." return
+  end
+  menu, message = false, nil
+  L.liberer()
+  apresApplication(apps.ouvrir(app, CADENAS[app.id]))
 end
 
 ---------------------------------------------------------------- bureau (façon vieux Windows)
@@ -5256,8 +5834,11 @@ local function jauge(x, y, w, frac, couleur)
 end
 
 ----------------- fenêtres
-local TITRES = {ordinateur="Ordinateur", peripheriques="Périphériques", installer="Installer une application"}
-local TAILLE_F = {ordinateur={70, 22}, peripheriques={66, 34}, installer={96, 34}}
+local TITRES = {ordinateur="Ordinateur", peripheriques="Périphériques", installer="Installer une application",
+  messages="Messages", rapport="Rapport de la base"}
+local TAILLE_F = {ordinateur={46, 34}, peripheriques={92, 43}, installer={96, 34}, messages={112, 40}, rapport={128, 38}}
+local conv, msgSaisie, msgErreur, page = "tous", "", nil, 0     -- messagerie et rapport
+local envoyerMessage
 local function rang(id) for i,f in ipairs(fenetres) do if f.id == id then return i end end end
 local function fermer(id) local i = rang(id) if i then table.remove(fenetres, i) end end
 local function devant(id)
@@ -5269,8 +5850,9 @@ local function devant(id)
 end
 local function ouvrirFenetre(id)
   menu, message = false, nil
+  if id == "rapport" and not rang(id) then page = 0 base.demanderRapport() end
   if rang(id) then devant(id) return end
-  if #fenetres >= 3 then table.remove(fenetres, 1) end
+  if #fenetres >= 4 then table.remove(fenetres, 1) end
   local w, h = TAILLE_F[id][1], TAILLE_F[id][2]
   local d = #fenetres
   fenetres[#fenetres+1] = {id=id, w=w, h=h, x=math.min(160-w, 24 + d*14), y=math.min(47-h, 3 + d*5)}
@@ -5377,32 +5959,126 @@ end
 ----------------- contenu des fenêtres
 local CONTENU = {}
 CONTENU.ordinateur = function(f, x, y)
-  local liste = disques()
-  for i,d in ipairs(liste) do
-    if i > 4 then break end
-    local yy = y + 3 + (i-1)*4
-    L.fill(x+3, yy, 9, 3, FONCE) L.fill(x+4, yy, 7, 2, d.disquette and 0x0049C0 or GR2)
-    L.text(x+10, yy+2, "▪", 0x66FF40, FONCE)
-    L.text(x+15, yy, d.nom, 0x000000, GR2)
-    jauge(x+15, yy+1, f.w-19, d.pris/math.max(1, d.total), NAVY2)
-    L.text(x+15, yy+2, taille(d.total - d.pris).." libres sur "..taille(d.total), 0x4B4B4B, GR2)
-  end
+  L.fill(x+2, y+3, f.w-4, f.h-5, BLANC)
+  local px, py = x + f.w//2 - 12, (y+5)*2          -- l'écran et son boîtier, en gros points
+  L.rect(px+2, py, 18, 12, 0x4B4B4B) L.rect(px+3, py+1, 16, 10, 0x3391FF)
+  L.rect(px+9, py+12, 4, 3, 0x787878) L.rect(px+5, py+15, 12, 2, 0x4B4B4B)
+  L.rect(px+14, py+14, 8, 8, 0x996D00) L.rect(px+16, py+16, 4, 4, 0xFFDB00)
+  L.ctext(x+2, f.w-4, y+17, "Périphériques", 0x000000, BLANC)
+  L.zone(x+4, y+4, f.w-8, 15, function() ouvrirFenetre("peripheriques") end)
+  icone.petite("parametres", x + f.w//2 - 6, y+22, BLANC)
+  L.ctext(x+2, f.w-4, y+29, "Paramètres", 0x000000, BLANC)
+  L.zone(x+4, y+21, f.w-8, 10, function() menu = false ouvrirParametres() end)
 end
 CONTENU.peripheriques = function(f, x, y)
-  local dans, hors, total = inventaire()
   local yy = y + 3
-  local function liste(titre, t)
-    L.text(x+3, yy, titre, NAVY2, GR2) yy = yy + 1
-    for _,v in ipairs(t) do
-      if yy >= y + f.h - 4 then return end
-      L.text(x+5, yy, v.nom..(v.n > 1 and ("  × "..v.n) or ""), 0x000000, GR2) yy = yy + 1
-    end
-    yy = yy + 1
+  for i,d in ipairs(disques()) do
+    if i > 3 then break end
+    L.text(x+4, yy, d.nom, NAVY2, GR2)
+    jauge(x+4, yy+1, f.w-8, d.pris/math.max(1, d.total), NAVY2)
+    L.text(x+4, yy+2, taille(d.total - d.pris).." libres sur "..taille(d.total), 0x4B4B4B, GR2)
+    yy = yy + 3
   end
-  liste("DANS LA TOUR", dans)
-  liste("BRANCHÉ À L'ORDINATEUR", hors)
-  L.text(x+3, y+f.h-3, "Composants : "..total.."   (maximum 16 avec un processeur de niveau 3)", 0x000000, GR2)
-  jauge(x+3, y+f.h-2, f.w-6, total/16, total >= 15 and 0x990000 or 0x009240)
+  yy = yy + 1
+  local dans, hors, total = inventaire()
+  local function liste(titre, t, cx)
+    local l = yy
+    L.text(cx, l, titre, NAVY2, GR2) l = l + 1
+    for _,v in ipairs(t) do
+      if l >= y + f.h - 5 then return end
+      L.text(cx+2, l, unicode.sub(v.nom..(v.n > 1 and ("  × "..v.n) or ""), 1, 40), 0x000000, GR2) l = l + 1
+    end
+  end
+  liste("DANS LA TOUR", dans, x+4)
+  liste("BRANCHÉ À L'ORDINATEUR", hors, x+48)
+  L.text(x+4, y+f.h-4, "Composants : "..total.."   (maximum 16 avec un processeur de niveau 3)", 0x000000, GR2)
+  jauge(x+4, y+f.h-3, f.w-8, total/16, total >= 15 and 0x990000 or 0x009240)
+end
+
+----------------- messages
+local function destinataires()
+  local t = {{id="tous", nom="Tout le monde"}}
+  for _,p in ipairs(base.ordinateurs()) do t[#t+1] = {id=p.adresse, nom=p.nom, enLigne=p.enLigne} end
+  return t
+end
+function envoyerMessage()
+  local ok, err = base.ecrire(conv, msgSaisie)
+  if ok then msgSaisie, msgErreur = "", nil else msgErreur = err end
+end
+local function couperLignes(s, n)
+  local t = {}
+  while unicode.len(s) > n do t[#t+1] = unicode.sub(s, 1, n) s = unicode.sub(s, n+1) end
+  t[#t+1] = s
+  return t
+end
+CONTENU.messages = function(f, x, y)
+  local liste = destinataires()
+  L.fill(x+3, y+3, 30, f.h-5, BLANC)
+  L.text(x+5, y+4, "ÉCRIRE À :", NAVY2, BLANC)
+  for i,d in ipairs(liste) do
+    if i > 10 then break end
+    local yy = y + 6 + (i-1)*3
+    local choisi = d.id == conv
+    local fond = choisi and NAVY2 or BLANC
+    L.fill(x+3, yy, 30, 3, fond)
+    L.text(x+5, yy+1, unicode.sub(d.nom, 1, 22), choisi and BLANC or (d.enLigne == false and FONCE or 0x000000), fond)
+    if base.nonLu(d.id) and not choisi then L.text(x+30, yy+1, "●", 0xFF0000, fond) end
+    L.zone(x+3, yy, 30, 3, function() conv, msgErreur = d.id, nil end)
+  end
+  if rang("messages") == #fenetres then base.lu(conv) end
+  local mx, mw, mh = x+36, f.w-39, f.h-10
+  L.fill(mx, y+3, mw, mh, BLANC)
+  local lignes = {}
+  for _,m in ipairs(base.conversation(conv)) do
+    lignes[#lignes+1] = {(m.moi and "Moi" or m.nom).."  —  "..m.h, 0x4B4B4B, m.moi}
+    for _,l in ipairs(couperLignes(m.texte, 44)) do lignes[#lignes+1] = {l, m.moi and NAVY2 or 0x000000, m.moi} end
+    lignes[#lignes+1] = {"", 0, false}
+  end
+  local n = mh - 2
+  for i=math.max(1, #lignes - n + 1), #lignes do
+    local l = lignes[i]
+    local yy = y + 4 + i - math.max(1, #lignes - n + 1)
+    L.text(l[3] and mx + mw - 47 or mx + 3, yy, l[1], l[2], BLANC)
+  end
+  if #lignes == 0 then L.ctext(mx, mw, y+12, "Aucun message pour le moment.", FONCE, BLANC) end
+  if msgErreur then L.text(mx, y+f.h-6, unicode.sub(msgErreur, 1, mw), 0x990000, GR2) end
+  L.fill(mx, y+f.h-5, mw-20, 3, BLANC)
+  if msgSaisie == "" then L.text(mx+2, y+f.h-4, "Écris ton message…", FONCE, BLANC)
+  else L.text(mx+2, y+f.h-4, unicode.sub(msgSaisie.."_", math.max(1, unicode.len(msgSaisie) - (mw-27))), 0x000000, BLANC) end
+  relief(mx+mw-18, y+f.h-5, 18, 3, 0xFFF0A0, false, 0x000000, "Envoyer", envoyerMessage)
+end
+
+----------------- rapport
+CONTENU.rapport = function(f, x, y)
+  L.fill(x+3, y+3, f.w-6, f.h-8, BLANC)
+  L.fill(x+3, y+3, f.w-6, 1, GR2)
+  L.text(x+6, y+3, "DATE ET HEURE", 0x000000, GR2)
+  L.text(x+32, y+3, "ORDINATEUR", 0x000000, GR2)
+  L.text(x+57, y+3, "CE QUI S'EST PASSÉ", 0x000000, GR2)
+  local journal = base.lireRapport()
+  local parPage = (f.h-10)//2
+  if not journal then
+    local muet = computer.uptime() - (base.rapportDemande or 0) > 4
+    L.ctext(x, f.w, y+14, muet and "Le PC CENTRAL ne répond pas : vérifie qu'il est allumé." or "Je demande le rapport au PC CENTRAL…", 0x000000, BLANC)
+  elseif #journal == 0 then
+    L.ctext(x, f.w, y+14, "Rien à signaler pour le moment.", 0x000000, BLANC)
+  else
+    page = math.max(0, math.min(page, (#journal-1)//parPage))
+    for i=1,parPage do
+      local e = journal[page*parPage + i]
+      if not e then break end
+      local yy = y + 3 + i*2
+      L.text(x+6, yy, unicode.sub(tostring(e.d), 1, 22), 0x000000, BLANC)
+      L.text(x+32, yy, unicode.sub(tostring(e.q), 1, 22), 0x000000, BLANC)
+      L.text(x+57, yy, unicode.sub(tostring(e.t), 1, 64), e.a and 0x990000 or 0x000000, BLANC)
+    end
+  end
+  relief(x+3, y+f.h-4, 24, 3, GR2, false, 0x000000, "▲ Plus récent", function() page = page - 1 end)
+  relief(x+29, y+f.h-4, 24, 3, GR2, false, 0x000000, "▼ Plus ancien", function() page = page + 1 end)
+  if not base.central() then
+    relief(x+55, y+f.h-4, 24, 3, GR2, false, 0x000000, "↻ Actualiser", function() base.demanderRapport() end)
+  end
+  relief(x+f.w-23, y+f.h-4, 20, 3, GR2, false, 0x000000, "Fermer", function() fermer("rapport") end)
 end
 CONTENU.installer = function(f, x, y)
   L.fill(x+2, y+3, f.w-4, f.h-6, BLANC)
@@ -5445,7 +6121,6 @@ local function dessinerFenetre(f, actif)
 end
 
 ----------------- icônes du bureau
-local selection, dernierClic = nil, 0       -- icône en surbrillance, heure du clic
 local function clicIcone(nom, action)       -- un clic sélectionne, un double clic ouvre
   local t = computer.uptime()
   local double = selection == nom and t - dernierClic <= 1.2
@@ -5458,6 +6133,7 @@ end
 local function iconesBureau()
   local liste = {
     {nom="Ordinateur", logo=true, action=function() ouvrirFenetre("ordinateur") end},
+    {nom="Rapport", id="rapport", action=function() ouvrirFenetre("rapport") end},
   }
   if cfg.installees.parametres then                 -- raccourci facultatif
     liste[#liste+1] = {nom="Paramètres", id="parametres", action=function() ouvrirParametres() end}
@@ -5468,6 +6144,27 @@ local function iconesBureau()
     end
   end
   return liste
+end
+
+-- petite bulle au trait fin (points braille), point rouge dedans s'il y a un message non lu
+local BULLE = {"..####..",".#....#.","#......#","#......#","#......#",".#....#.",".#.###..","#......."}
+local ROUGE = {[3]="...##...", [4]="...##..."}
+local function bulle(cx, cy, fond, encre, point)
+  local bits = {{1,8},{2,16},{4,32},{64,128}}
+  for l=0,2 do
+    for c=0,3 do
+      local m, r = 0, 0
+      for dy=0,3 do
+        for dx=0,1 do
+          local y, x = l*4+dy-1, c*2+dx+1
+          if BULLE[y] and BULLE[y]:sub(x,x) == "#" then m = m + bits[dy+1][dx+1] end
+          if point and ROUGE[y] and ROUGE[y]:sub(x,x) == "#" then r = r + bits[dy+1][dx+1] end
+        end
+      end
+      if m > 0 then L.cell(cx+c, cy+l, unicode.char(0x2800+m), encre, fond)
+      elseif r > 0 then L.cell(cx+c, cy+l, unicode.char(0x2800+r), 0xFF0000, fond) end
+    end
+  end
 end
 
 local function bureau()
@@ -5500,17 +6197,7 @@ local function bureau()
   for xx=0,159 do L.cell(xx, 47, "▔", BLANC, barre) end
   L.zone(0, 47, 160, 3, function() menu = false end)
   relief(1, 47, 14, 3, GR2, menu, 0x000000, "≡ Menu", function() menu = not menu end)
-  local ordre = {}
-  for _,id in ipairs({"ordinateur", "peripheriques", "installer"}) do
-    local i = rang(id)
-    if i then ordre[#ordre+1] = fenetres[i] end
-  end
-  local bx = 17
-  for _,f in ipairs(ordre) do
-    local w = unicode.len(TITRES[f.id]) + 4
-    relief(bx, 47, w, 3, GR2, not f.reduite and fenetres[#fenetres] == f, 0x000000, TITRES[f.id], function() devant(f.id) end)
-    bx = bx + w + 1
-  end
+  -- à droite : heures, petite bulle des messages, nom de l'ordinateur
   local dx = 158
   local function droite(s)
     dx = dx - unicode.len(s)
@@ -5519,11 +6206,36 @@ local function bureau()
   end
   if cfg.reel then droite(heureReelle() or "--:--") end
   if cfg.jeu then droite((cfg.reel and "Jeu " or "")..os.date("%H:%M")) end
+  dx = dx - 4
+  bulle(dx, 47, barre, barre == GR2 and 0x009240 or BLANC, base.nonLu())
+  L.zone(dx-1, 47, 6, 3, function() menu = false ouvrirFenetre("messages") end)
+  dx = dx - 2
+  droite(unicode.sub(base.nom(), 1, 20))
   if cfg.batterie then
     local pct = reserve()
     if pct then droite("⚡"..pct.." %") end
   end
-  if cfg.batterie and securite.energie() <= 20 then L.text(dx-22, 48, "PC : énergie faible", BLANC, 0x990000) dx = dx - 25 end
+  -- puis les fenêtres ouvertes et les applications réduites
+  local boutons = {}
+  for _,id in ipairs({"ordinateur", "peripheriques", "installer", "messages", "rapport"}) do
+    local i = rang(id)
+    if i then
+      local f = fenetres[i]
+      boutons[#boutons+1] = {nom=TITRES[id], enfonce=not f.reduite and fenetres[#fenetres] == f, action=function() devant(id) end}
+    end
+  end
+  if reglagesReduits then boutons[#boutons+1] = {nom="Paramètres", action=function() vue, reglagesReduits = "parametres", false end} end
+  for _,e in ipairs(apps.liste) do boutons[#boutons+1] = {nom=e.nom, action=function() reprendre(e) end} end
+  if #boutons > 0 then
+    local place = math.max(6, (dx - 16) // #boutons - 1)
+    local bx = 17
+    for _,b in ipairs(boutons) do
+      local w = math.min(unicode.len(b.nom) + 4, place)
+      relief(bx, 47, w, 3, GR2, b.enfonce, 0x000000, unicode.sub(b.nom, 1, w-2), b.action)
+      bx = bx + w + 1
+    end
+  end
+  if cfg.batterie and securite.energie() <= 20 then L.text(40, 45, " PC : énergie faible ", BLANC, 0x990000) end
   if message then
     L.fill(30, 42, 100, 3, 0x990000)
     L.ctext(30, 100, 43, message, BLANC, 0x990000)
@@ -5537,13 +6249,19 @@ local function bureau()
       {"Paramètres", function() menu = false ouvrirParametres() end},
       {"Périphériques", function() ouvrirFenetre("peripheriques") end},
       {"Installer une application", function() ouvrirFenetre("installer") end},
+      {"Messages", function() ouvrirFenetre("messages") end},
+      {"Rapport", function() ouvrirFenetre("rapport") end},
       false,
       {"Veille", function() veiller() end},
       {"Redémarrer", function() computer.shutdown(true) end},
       {"Éteindre l'ordinateur", function() menu = false securite.eteindre(false) end},
-      {"Quitter le programme", function() running = false end},
+      {"Quitter le programme", function()
+        menu = false
+        if #apps.liste > 0 then message = "Ferme d'abord les applications réduites (clique dessus, puis Quitter)."
+        else running = false end
+      end},
     }
-    local h = #choixMenu*2 + 5
+    local h = #choixMenu*2 + 4
     local y0 = 47 - h
     L.fill(0, y0, 42, h, GR2)
     for yy=y0,46 do L.cell(41, yy, "▕", FONCE, GR2) end
@@ -5580,6 +6298,7 @@ local function enregistrer()
   local ancien = S.lire().base
   if not S.ecrire(edit) then return false end
   cfg = S.lire()
+  base.recharger()
   if cfg.base ~= ancien then       -- le nouveau nom passe sur les pupitres
     for _,p in ipairs({"/etc/base.cfg", "/etc/arc.cfg"}) do
       local t = lireTable(p)
@@ -5631,21 +6350,27 @@ local function chercher()
   if meilleur then aller(meilleur) else info = "Aucun réglage trouvé" end
 end
 
--- les dossiers dessinés
+-- les dossiers dessinés (petits)
+local CX, CY = 0, 0
+local function RX(v) return math.floor(CX + (v - CX)*0.62 + 0.5) end
+local function RY(v) return math.floor(CY + (v - CY)*0.62 + 0.5) end
+local function rect(x, y, w, h, c) L.rect(RX(x), RY(y), math.max(1, RX(x+w)-RX(x)), math.max(1, RY(y+h)-RY(y)), c) end
+local function disc(x, y, r, c) L.disc(RX(x), RY(y), math.max(1, math.floor(r*0.62+0.5)), c) end
 local function symbole(i, cx, cy)
-  if i == 1 then for k,c in ipairs({0xFF2400, 0x009200, 0x0049C0}) do L.disc(cx-8+(k-1)*8, cy, 3, c) end
-  elseif i == 2 then L.rect(cx-9, cy-5, 18, 10, NOIR) L.rect(cx-8, cy-4, 16, 7, 0x66B6FF) L.rect(cx-3, cy+5, 6, 2, NOIR)
-  elseif i == 3 then L.disc(cx, cy, 6, NV) L.disc(cx+4, cy-2, 5, 0xFFB600)
+  CX, CY = cx, cy
+  if i == 1 then for k,c in ipairs({0xFF2400, 0x009200, 0x0049C0}) do disc(cx-8+(k-1)*8, cy, 3, c) end
+  elseif i == 2 then rect(cx-9, cy-5, 18, 10, NOIR) rect(cx-8, cy-4, 16, 7, 0x66B6FF) rect(cx-3, cy+5, 6, 2, NOIR)
+  elseif i == 3 then disc(cx, cy, 6, NV) disc(cx+4, cy-2, 5, 0xFFB600)
   elseif i == 4 then
-    L.disc(cx, cy, 6, 0x4B4B4B)
-    for _,d in ipairs({{-7,-1}, {6,-1}, {-1,-7}, {-1,6}}) do L.rect(cx+d[1], cy+d[2], 2, 2, 0x4B4B4B) end
-    L.disc(cx, cy, 2, 0xFFB600)
-  else L.rect(cx-9, cy-1, 18, 2, 0xFF2400) L.rect(cx-9, cy-5, 4, 10, 0x4B4B4B) L.rect(cx+5, cy-5, 4, 10, 0x4B4B4B) end
+    disc(cx, cy, 6, 0x4B4B4B)
+    for _,d in ipairs({{-7,-1}, {6,-1}, {-1,-7}, {-1,6}}) do rect(cx+d[1], cy+d[2], 2, 2, 0x4B4B4B) end
+    disc(cx, cy, 2, 0xFFB600)
+  else rect(cx-9, cy-1, 18, 2, 0xFF2400) rect(cx-9, cy-5, 4, 10, 0x4B4B4B) rect(cx+5, cy-5, 4, 10, 0x4B4B4B) end
 end
 local function dessinDossier(i, x, y)
-  L.rect(x+1, y, 12, 4, 0x996D00) L.rect(x+2, y+1, 10, 3, 0xFFB600)
-  L.rect(x, y+4, 32, 20, 0x996D00) L.rect(x+1, y+5, 30, 3, 0xFFDB80) L.rect(x+1, y+8, 30, 15, 0xFFB600)
-  symbole(i, x+16, y+15)
+  L.rect(x+1, y, 8, 3, 0x996D00) L.rect(x+2, y+1, 6, 2, 0xFFB600)
+  L.rect(x, y+3, 22, 14, 0x996D00) L.rect(x+1, y+4, 20, 2, 0xFFDB80) L.rect(x+1, y+6, 20, 10, 0xFFB600)
+  symbole(i, x+11, y+11)
 end
 
 local function txt(x, y, s, fg, bg) L.text(x, y, s, fg or NOIR, bg or BL) end
@@ -5778,10 +6503,12 @@ local function validerCompte()
 end
 PAGES[4] = function()      -- système
   local se = securite.lire()
-  txt(24, 13, "Nom de la base :")
-  btn(66, 12, 48, 3, edit.base.."  ✎", function() saisie = edit.base end)
-  L.fill(24, 16, 112, 1, GR)
-  case(24, 18, "Demander un mot de passe pour ouvrir la session", securite.actif(), function()
+  txt(24, 12, "Nom de cet ordinateur :")
+  btn(66, 11, 48, 3, (edit.pc ~= "" and unicode.sub(edit.pc, 1, 20) or "sans nom").."  ✎",
+    function() saisieCle, saisie = "pc", edit.pc end, 0xFFF0A0)
+  txt(24, 16, "Nom de la base :")
+  btn(66, 15, 48, 3, edit.base.."  ✎", function() saisieCle, saisie = "base", edit.base end)
+  case(24, 19, "Demander un mot de passe pour ouvrir la session", securite.actif(), function()
     if securite.actif() then
       se.actif = false
       info = securite.ecrire(se) and "Mot de passe désactivé" or "Enregistrement impossible"
@@ -5794,12 +6521,17 @@ PAGES[4] = function()      -- système
   btn(66, 21, 48, 3, (se.nom ~= "" and se.nom or "Utilisateur").."  ✎", function() ouvrirCompte(false) end)
   txt(24, 26, "Mot de passe :")
   btn(66, 25, 48, 3, (se.hash ~= "" and "●●●●●●" or "aucun").."  ✎", function() ouvrirCompte(false) compte.champ = 2 end)
-  L.fill(24, 29, 112, 1, GR)
+  if edit.installees.central then
+    txt(24, 30, "Alerte E2PZ sous :")
+    btn(66, 29, 7, 3, "◄", function() edit.seuil = math.max(1, edit.seuil - (edit.seuil > 5 and 5 or 1)) end)
+    L.ctext(73, 34, 30, edit.seuil.." %", NOIR, BL)
+    btn(107, 29, 7, 3, "►", function() edit.seuil = math.min(90, edit.seuil < 5 and edit.seuil + 1 or edit.seuil + 5) end)
+  end
   local frac = 0
   pcall(function() local p = component.proxy(computer.getBootAddress()) frac = p.spaceUsed()/p.spaceTotal() end)
-  txt(24, 31, "Disque utilisé : "..math.floor(frac*100+0.5).." %")
-  L.fill(66, 31, 48, 1, GR) L.fill(66, 31, math.floor(48*math.min(1, frac)), 1, NV)
-  btn(66, 35, 48, 3, "▣ Propriétés", function() props = true end)
+  txt(24, 34, "Disque utilisé : "..math.floor(frac*100+0.5).." %")
+  L.fill(66, 34, 48, 1, GR) L.fill(66, 34, math.floor(48*math.min(1, frac)), 1, NV)
+  btn(66, 36, 48, 3, "▣ Propriétés", function() props = true end)
 end
 PAGES[5] = function()      -- fils redstone
   txt(24, 13, "De quel côté de l'ordinateur part chaque fil ?")
@@ -5843,6 +6575,7 @@ local function parametres()
   L.fill(8, 2, 144, 46, GR)
   L.fill(8, 2, 144, 3, titre)
   txt(11, 3, "Paramètres"..(dossier > 0 and "  >  "..DOSSIERS[dossier].nom or ""), BL, titre)
+  btn(137, 2, 7, 3, "▁▁", function() vue, reglagesReduits = "bureau", true end, GC, NOIR)
   btn(145, 2, 7, 3, "✕", quitterParametres, 0x990000, BL)
   if securite.actif() then
   end
@@ -5850,11 +6583,10 @@ local function parametres()
   L.fill(12, 10, 136, 31, BL)
   if dossier == 0 then
     for i,d in ipairs(DOSSIERS) do
-      local col, lig = (i-1)%3, (i-1)//3
-      local x, y = 20 + col*44 + lig*22, 11 + lig*15
+      local x, y = 17 + (i-1)*27, 14
       dessinDossier(i, x, y*2)
-      L.ctext(x, 32, y+12, d.nom, NOIR, BL)
-      L.zone(x, y, 32, 13, function() aller(i) end)
+      L.ctext(x-2, 26, y+10, d.nom, NOIR, BL)
+      L.zone(x-2, y, 26, 11, function() aller(i) end)
     end
     txt(12, 44, info or "Cliquez sur un dossier pour l'ouvrir.", NOIR, GR)
   else
@@ -5931,10 +6663,10 @@ local function parametres()
     L.clear()
     local function valider()
       local s = saisie:gsub("^%s+", ""):gsub("%s+$", "")
-      if s ~= "" then edit.base = s end
+      if s ~= "" or saisieCle == "pc" then edit[saisieCle] = s end
       saisie = nil
     end
-    L.fill(43, 17, 74, 15, GR) L.fill(43, 17, 74, 3, titre) txt(46, 18, "Nom de la base", BL, titre)
+    L.fill(43, 17, 74, 15, GR) L.fill(43, 17, 74, 3, titre) txt(46, 18, saisieCle == "pc" and "Nom de cet ordinateur" or "Nom de la base", BL, titre)
     L.fill(58, 22, 44, 3, BL)
     txt(61, 23, saisie.."_")
     btn(56, 27, 22, 3, "OK", valider)
@@ -5943,6 +6675,15 @@ local function parametres()
 end
 
 local function touche(char, code)
+  if vue == "bureau" then
+    local f = fenetres[#fenetres]
+    if f and f.id == "messages" and not f.reduite then
+      if code == 28 then envoyerMessage()
+      elseif code == 14 then msgSaisie = unicode.sub(msgSaisie, 1, unicode.len(msgSaisie)-1)
+      elseif char >= 32 and char ~= 127 and unicode.len(msgSaisie) < 120 then msgSaisie = msgSaisie..unicode.char(char) end
+    end
+    return
+  end
   if compte then
     local k = ({"nom", "mdp", "conf"})[compte.champ]
     if code == 28 then
@@ -5960,10 +6701,11 @@ local function touche(char, code)
     elseif char >= 32 and char ~= 127 and unicode.len(recherche) < 40 then recherche = recherche..unicode.char(char) end
   elseif saisie then
     if code == 28 then
-      if saisie ~= "" then edit.base = saisie end
+      local v = saisie:gsub("^%s+", ""):gsub("%s+$", "")
+      if v ~= "" or saisieCle == "pc" then edit[saisieCle] = v end
       saisie = nil
     elseif code == 14 then saisie = unicode.sub(saisie, 1, unicode.len(saisie)-1)
-    elseif char >= 32 and char ~= 127 and unicode.len(saisie) < 24 then saisie = saisie..unicode.char(char) end
+    elseif char >= 32 and char ~= 127 and unicode.len(saisie) < (saisieCle == "pc" and 20 or 24) then saisie = saisie..unicode.char(char) end
   end
 end
 
@@ -5989,6 +6731,7 @@ local function main()
     return resultat
   end
   pcall(reseau.demarrer)          -- envoie l'état de la machine au Centre de contrôle
+  pcall(base.demarrer)            -- noms, messages, rapport, alertes
   -- après une mise à jour : on le dit au central, plusieurs fois au cas où
   local okBilan, central, statut = pcall(function() return require("misterart_maj").bilan() end)
   if okBilan and central then
@@ -6023,9 +6766,10 @@ local function main()
   while running do
     securite.bip = cfg.bip
     if securite.aRedessiner then securite.aRedessiner = nil L.invalidate() end
+    if apps.erreur then message, apps.erreur = unicode.sub(apps.erreur, 1, 96), nil end
     -- cadenas des Paramètres (dessiné par le module de sécurité) ; aucun sur le bureau
     local ou = vue == "parametres" and "p" or "b"
-    if ou ~= cadenasVue then cadenasVue = ou securite.placer(ou == "p" and {x=135, y=2} or nil) end
+    if ou ~= cadenasVue then cadenasVue = ou securite.placer(ou == "p" and {x=126, y=2} or nil) end
     if vue == "parametres" then parametres() else bureau() end
     L.flush()
     local e = L.pull(1)
@@ -6044,6 +6788,7 @@ end
 
 local ok, err = xpcall(main, debug.traceback)
 securite.desinstaller()
+pcall(base.arreter)
 pcall(reseau.arreter)
 gpu.setBackground(0x000000)
 gpu.setForeground(0xFFFFFF)
@@ -6114,7 +6859,13 @@ local function frame(x, y, w, h, color, title, titleColor)
   text(x, y+h-1, "└", color) text(x+w-1, y+h-1, "┘", color)
   if title then text(x+2, y, " "..title.." ", titleColor or color, bg) end
 end
+local vuReprise = nil
 local function flush()
+  local V = package.loaded.misterart_securite
+  if V then
+    if V.cachee then return end                        -- application réduite : rien à l'écran
+    if V.reprise ~= vuReprise then vuReprise = V.reprise oC, oF, oB = {}, {}, {} end
+  end
   local i = 0
   for y=0,H-1 do
     local x = 0
@@ -6578,7 +7329,13 @@ local function frame(x, y, w, h, color, title, titleColor)
   text(x, y+h-1, "└", color) text(x+w-1, y+h-1, "┘", color)
   if title then text(x+2, y, " "..title.." ", titleColor or color, bg) end
 end
+local vuReprise = nil
 local function flush()
+  local V = package.loaded.misterart_securite
+  if V then
+    if V.cachee then return end                        -- application réduite : rien à l'écran
+    if V.reprise ~= vuReprise then vuReprise = V.reprise oC, oF, oB = {}, {}, {} end
+  end
   local i = 0
   for y=0,H-1 do
     local x = 0
@@ -7069,7 +7826,13 @@ local function frame(x, y, w, h, color, title, titleColor)
   text(x, y+h-1, "└", color) text(x+w-1, y+h-1, "┘", color)
   if title then text(x+2, y, " "..title.." ", titleColor or color, bg) end
 end
+local vuReprise = nil
 local function flush()
+  local V = package.loaded.misterart_securite
+  if V then
+    if V.cachee then return end                        -- application réduite : rien à l'écran
+    if V.reprise ~= vuReprise then vuReprise = V.reprise oC, oF, oB = {}, {}, {} end
+  end
   local i = 0
   for y=0,H-1 do
     local x = 0
@@ -7739,7 +8502,13 @@ local function frame(x, y, w, h, color, title, titleColor)
   text(x, y+h-1, "└", color) text(x+w-1, y+h-1, "┘", color)
   if title then text(x+2, y, " "..title.." ", titleColor or color, bg) end
 end
+local vuReprise = nil
 local function flush()
+  local V = package.loaded.misterart_securite
+  if V then
+    if V.cachee then return end                        -- application réduite : rien à l'écran
+    if V.reprise ~= vuReprise then vuReprise = V.reprise oC, oF, oB = {}, {}, {} end
+  end
   local i = 0
   for y=0,H-1 do
     local x = 0
@@ -8490,7 +9259,10 @@ end
 
 local function main()
   L.invalidate()
+  local reprise = package.loaded.misterart_securite and package.loaded.misterart_securite.reprise
   while running do
+    local secu = package.loaded.misterart_securite
+    if secu and secu.reprise ~= reprise then reprise = secu.reprise L.invalidate() end
     lire()
     ordre()
     regler()
@@ -8532,6 +9304,8 @@ local unicode = require("unicode")
 local serialization = require("serialization")
 local L = require("misterart_lib")
 local icone = require("misterart_icones")
+local base = require("misterart_base")
+local S = require("misterart_reglages")
 
 local gpu = component.gpu
 local PORT, PORT_ETAT, MARQUE = 4210, 4211, "MOS1"
@@ -8541,7 +9315,7 @@ local BLANC, NOIR, SELECTION = 0xFFFFFF, 0x000000, 0xCCDBFF
 local COULEURS = {ok=0x009240, arret=0x996D00, eteint=0x787878, alerte=0x990000}
 local MACHINES = {
   {id="porte", nom="Porte des étoiles"}, {id="reacteur", nom="Réacteur"}, {id="compresseur", nom="Compresseur"},
-  {id="eclairage", nom="Éclairage"}, {id="arc", nom="Lampes arc"}, {id="labo", nom="Laboratoire"},
+  {id="eclairage", nom="Éclairage"}, {id="arc", nom="Lampes arc"}, {id="labo", nom="Laboratoire"}, {id="hub", nom="Hub d'E2PZ"},
 }
 local parId = {}
 for i,m in ipairs(MACHINES) do parId[m.id] = i end
@@ -8600,6 +9374,7 @@ local function recevoir(e)
     v.auto, v.fond = c.auto == true, c.fond == true
     if v.pression and v.volume and v.arret and v.arret > 0 and v.relance and v.maxi then d.comp = v end
   end
+  d.pct = type(t.pct) == "number" and t.pct or nil
   recu[e[8]] = d
 end
 
@@ -8628,26 +9403,115 @@ end
 local function voir(i) vue, choix, note = "detail", i, nil end
 
 local function tableau()
-  for i,m in ipairs(MACHINES) do
-    local x, y = 5 + ((i-1)%3)*51, 5 + ((i-1)//3)*19
-    local nom, couleur, d = etat(m.id)
-    relief(x, y, 48, 17, CLAIR)
-    icone.petite(m.id, x+3, y+1, CLAIR)
-    L.text(x+18, y+2, m.nom, NOIR, CLAIR)
-    L.text(x+18, y+4, "● "..nom, couleur, CLAIR)
-    L.fill(x+3, y+8, 42, 3, BLANC)
-    L.ctext(x+3, 42, y+9, d and d.info or "—", NOIR, BLANC)
-    local a = d and d.actions[1]
-    if d and d.pieces and d.actions[2] then
-      local b = d.actions[2]
-      relief(x+2, y+13, 14, 3, GR, a[1], function() ordre(m.id, a) end)
-      relief(x+17, y+13, 17, 3, GR, b[1], function() ordre(m.id, b) end)
-      relief(x+35, y+13, 11, 3, GR, "Détails", function() voir(i) end)
+  local seuil = S.lire().seuil
+  for i=1,#MACHINES+1 do
+    local m = MACHINES[i]
+    local x, y = 2 + ((i-1)%4)*39, 6 + ((i-1)//4)*18
+    relief(x, y, 38, 17, CLAIR)
+    if not m then                                  -- la case « Ordinateurs »
+      local tous = base.ordinateurs()
+      icone.petite("central", x+2, y+1, CLAIR)
+      L.text(x+15, y+2, "Ordinateurs", NOIR, CLAIR)
+      L.text(x+15, y+4, (#tous+1).." connu"..(#tous > 0 and "s" or ""), NAVY, CLAIR)
+      relief(x+7, y+13, 24, 3, GR, "Voir la liste", function() vue, note = "liste", nil end)
     else
-      if a then relief(x+3, y+13, 20, 3, GR, a[1], function() ordre(m.id, a) end) end
-      relief(x+25, y+13, 20, 3, GR, "Détails", function() voir(i) end)
+      local nom, couleur, d = etat(m.id)
+      icone.petite(m.id == "hub" and "e2pz" or m.id, x+2, y+1, CLAIR)
+      L.text(x+15, y+2, m.nom, NOIR, CLAIR)
+      L.text(x+15, y+4, unicode.sub("● "..nom, 1, 22), couleur, CLAIR)
+      L.fill(x+2, y+8, 34, 3, BLANC)
+      L.ctext(x+2, 34, y+9, unicode.sub(d and d.info or "—", 1, 34), NOIR, BLANC)
+      if m.id == "hub" and d and d.pct then
+        local faible = d.pct < seuil
+        L.fill(x+2, y+11, 34, 1, BLANC)
+        local n = math.floor(34*math.max(0, math.min(100, d.pct))/100 + 0.5)
+        if n > 0 then L.fill(x+2, y+11, n, 1, faible and 0x990000 or 0x009240) end
+        if faible then L.ctext(x, 38, y+12, "FAIBLE !", 0x990000, CLAIR) end
+      end
+      local a = d and d.actions[1]
+      if d and d.pieces and d.actions[2] then
+        local b = d.actions[2]
+        relief(x+1, y+13, 13, 3, GR, a[1], function() ordre(m.id, a) end)
+        relief(x+14, y+13, 14, 3, GR, b[1], function() ordre(m.id, b) end)
+        relief(x+28, y+13, 9, 3, GR, "Détails", function() voir(i) end)
+      else
+        if a then relief(x+2, y+13, 17, 3, GR, a[1], function() ordre(m.id, a) end) end
+        relief(x+20, y+13, 16, 3, GR, "Détails", function() voir(i) end)
+      end
     end
   end
+end
+
+---------------------------------------------------------------- liste des ordinateurs
+local NOMS_M = {porte="Porte", reacteur="Réacteur", compresseur="Compresseur", eclairage="Éclairage",
+  arc="Lampes arc", labo="Laboratoire", hub="Hub d'E2PZ"}
+local function ordinateurs()
+  L.fill(8, 4, 144, 39, BLANC)
+  L.fill(8, 4, 144, 1, GR)
+  L.text(12, 4, "NOM DE L'ORDINATEUR", NOIR, GR)
+  L.text(50, 4, "MACHINE RELIÉE", NOIR, GR)
+  L.text(94, 4, "ÉTAT", NOIR, GR)
+  L.text(12, 6, unicode.sub(base.nom(), 1, 30), NOIR, BLANC)
+  L.text(50, 6, "—", NOIR, BLANC)
+  L.text(94, 6, "● Cet ordinateur", NAVY, BLANC)
+  local tous, enLigne = base.ordinateurs(), 0
+  for i,p in ipairs(tous) do
+    if p.enLigne then enLigne = enLigne + 1 end
+    if i <= 11 then
+      local y = 6 + i*3
+      local m = {}
+      for _,id in ipairs(p.machines) do m[#m+1] = NOMS_M[id] or id end
+      L.text(12, y, p.nom, NOIR, BLANC)
+      L.text(50, y, unicode.sub(#m > 0 and table.concat(m, ", ") or "—", 1, 42), NOIR, BLANC)
+      L.text(94, y, p.enLigne and "● Connecté" or "● Pas de réponse", p.enLigne and COULEURS.ok or COULEURS.alerte, BLANC)
+      if p.enLigne then
+        relief(122, y-1, 22, 3, GR, "♪ Sonner", function() base.sonner(p.adresse) note = "Sonnerie envoyée à "..p.nom end)
+      else
+        relief(122, y-1, 22, 3, GR, "Oublier", function() base.oublier(p.adresse) end)
+      end
+    end
+  end
+  relief(8, 43, 30, 3, CLAIR, "◄ Retour au tableau", function() vue, note = "tableau", nil end)
+  L.text(42, 44, (#tous+1).." ordinateur(s), "..enLigne.." en ligne en plus de celui-ci", NOIR, GR)
+end
+
+---------------------------------------------------------------- « Je pars »
+local choixTemps = nil                       -- {min, sec} pendant le réglage, "compte" pendant le départ
+local function fenetreDepart()
+  local reste = base.restant()
+  if choixTemps == "compte" and not reste then choixTemps = nil note = "Départ fait : lumières et compresseur coupés" end
+  if not choixTemps then return end
+  L.clear()
+  relief(43, 9, 74, 33, GR)
+  L.fill(44, 9, 72, 2, NAVY)
+  if choixTemps == "compte" then
+    L.text(46, 9, "Départ en cours", BLANC, NAVY)
+    L.ctext(43, 74, 15, "Extinction dans", NOIR, GR)
+    L.fill(60, 18, 40, 7, NOIR)
+    L.ctext(60, 40, 21, string.format("%02d : %02d", reste//60, reste%60), 0x33FF66, NOIR)
+    L.ctext(43, 74, 28, "Éclairage, lampes arc, compresseur", 0x4B4B4B, GR)
+    L.ctext(43, 74, 30, "(porte et réacteur non touchés)", 0x4B4B4B, GR)
+    relief(60, 34, 40, 3, CLAIR, "Annuler le départ", function() base.annulerDepart() choixTemps = nil end)
+    return
+  end
+  local c = choixTemps
+  L.text(46, 9, "Je pars : choisis le temps", BLANC, NAVY)
+  L.ctext(43, 74, 13, "Coupure des lumières dans :", NOIR, GR)
+  for _,v in ipairs({{"min", 52, "minutes", 59, 1}, {"sec", 96, "secondes", 55, 5}}) do
+    local cle, x = v[1], v[2]
+    relief(x, 17, 12, 3, CLAIR, "▲", function() c[cle] = c[cle] >= v[4] and 0 or c[cle] + v[5] end)
+    L.fill(x, 21, 12, 3, BLANC)
+    L.ctext(x, 12, 22, string.format("%02d", c[cle]), NOIR, BLANC)
+    L.ctext(x, 12, 25, v[3], NOIR, GR)
+    relief(x, 27, 12, 3, CLAIR, "▼", function() c[cle] = c[cle] <= 0 and v[4] or c[cle] - v[5] end)
+  end
+  L.ctext(43, 74, 22, ":", NOIR, GR)
+  relief(52, 34, 26, 3, 0xFFF0A0, "► Démarrer", function()
+    base.partir(c.min*60 + c.sec)
+    choixTemps = base.restant() and "compte" or nil
+    note = "Départ"
+  end)
+  relief(82, 34, 26, 3, CLAIR, "Annuler", function() choixTemps = nil end)
 end
 
 -- couleurs des fils, dans l'ordre du câble groupé
@@ -8749,13 +9613,13 @@ local function chaufferie(d, couleur, nom)
 end
 
 local function detail()
-  L.fill(3, 4, 46, 39, BLANC)
+  L.fill(3, 4, 46, 42, BLANC)
   for i,m in ipairs(MACHINES) do
-    local y = 4 + (i-1)*6 + 1
+    local y = 4 + (i-1)*6
     local fond = i == choix and SELECTION or BLANC
     local nom, couleur = etat(m.id)
     L.fill(4, y, 44, 6, fond)
-    icone.petite(m.id, 5, y, fond)
+    icone.petite(m.id == "hub" and "e2pz" or m.id, 5, y, fond)
     L.text(20, y+1, m.nom, NOIR, fond)
     L.text(20, y+3, "● "..nom, couleur, fond)
     L.zone(4, y, 44, 6, function() choix, note = i, nil end)
@@ -8763,7 +9627,7 @@ local function detail()
   local m = MACHINES[choix]
   local nom, couleur, d = etat(m.id)
   relief(52, 4, 105, 39, CLAIR)
-  icone.petite(m.id, 56, 5, CLAIR)
+  icone.petite(m.id == "hub" and "e2pz" or m.id, 56, 5, CLAIR)
   L.text(71, 6, m.nom, NOIR, CLAIR)
   L.text(71, 8, "● "..nom, couleur, CLAIR)
   if d and d.comp then
@@ -8807,7 +9671,7 @@ local TEXTES = {
 local function lancerMaj()
   maj = {etape="suivi", lignes={}}
   for _,m in ipairs(MACHINES) do
-    if m.id ~= "labo" or recu[m.id] then
+    if (m.id ~= "labo" and m.id ~= "hub") or recu[m.id] then
       maj.lignes[#maj.lignes+1] = {id=m.id, nom=m.nom, statut="attente", t=computer.uptime()}
     end
   end
@@ -8857,7 +9721,7 @@ local function fenetreMaj()
   cadre(5, 40)
   local ajour, fini, probleme = 0, true, nil
   for i,l in ipairs(maj.lignes) do
-    local y = 8 + (i-1)*4
+    local y = 8 + (i-1)*3
     local s = TEXTES[l.statut]
     L.fill(34, y, 94, 3, BLANC)
     L.text(38, y+1, l.nom, NOIR, BLANC)
@@ -8866,7 +9730,7 @@ local function fenetreMaj()
     if l.statut == "attente" or l.statut == "porte" or l.statut == "telecharge" or l.statut == "redemarre" then fini = false
     elseif l.statut ~= "ajour" then probleme = l end
   end
-  local y = 8 + #maj.lignes*4
+  local y = 8 + #maj.lignes*3
   L.fill(34, y, 94, 3, BLANC)
   L.text(38, y+1, "PC central", NOIR, BLANC)
   L.text(88, y+1, "● "..(fini and "Prêt" or "En dernier"), COULEURS.eteint, BLANC)
@@ -8895,7 +9759,13 @@ local function dessiner()
   L.text(3, 0, "Centre de contrôle — MA BASE", BLANC, NAVY)
   relief(153, 0, 5, 2, GR, nil, function() running = false end)
   L.text(155, 0, "×", NOIR, GR)
-  if vue == "tableau" then
+  if base.parti() then
+    L.button(126, 0, 22, 2, "◄ Je rentre", 0xFFF0A0, NOIR, function() base.rentrer() note = "Tout est rallumé" end)
+  else
+    L.button(126, 0, 22, 2, "Je pars ►", 0xFFF0A0, NOIR, function() choixTemps = base.restant() and "compte" or {min=1, sec=0} end)
+  end
+  if vue == "liste" then ordinateurs()
+  elseif vue == "tableau" then
     tableau()
     relief(55, 43, 50, 3, GR, "↻  Mise à jour du système", function() maj = {etape="confirmer"} end, NAVY)
   else detail() end
@@ -8909,6 +9779,7 @@ local function dessiner()
   L.text(3, 48, bas, modem and NOIR or COULEURS.alerte, GR)
   if note then L.text(157 - unicode.len(note), 48, note, NAVY, GR) end
   if maj then fenetreMaj() end
+  fenetreDepart()
   L.flush()
 end
 
@@ -8923,7 +9794,7 @@ L.invalidate()
 local ok, err = xpcall(function()
   while running do
     dessiner()
-    local e = L.pull(1)
+    local e = L.pull(choixTemps == "compte" and 0.5 or 1)
     if e[1] == "modem_message" then recevoir(e) recevoirMaj(e)
     elseif e[1] == "touch" then L.click(e[3], e[4])
     elseif e[1] == "interrupted" then running = false end
@@ -8935,6 +9806,131 @@ gpu.setForeground(0xFFFFFF)
 gpu.setResolution(ancienL, ancienH)
 require("term").clear()
 if not ok then io.stderr:write(tostring(err).."\n") end
+--@@FIN
+--@@FICHIER /usr/misterart/e2pz_app.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Application E2PZ : la centrale des Anciens (hub, les trois E2PZ, consommation).
+local component = require("component")
+local computer = require("computer")
+local unicode = require("unicode")
+local L = require("misterart_lib")
+local M = require("misterart_e2pz")
+local gpu = component.gpu
+
+local NOIR, BLANC, GRIS, BLEU, VERT = 0x000000, 0xFFFFFF, 0x969696, 0x66B6FF, 0x66FF40
+local running = true
+local dessins = require("misterart_e2pz_dessins")
+local courbe, dernierPoint = {}, -10
+
+local function milliers(n)
+  local s = tostring(math.floor(n + 0.5))
+  return (s:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", ""))
+end
+local function energie(n)
+  if n >= 1e9 then return milliers(math.floor(n/1e9)).." milliards RF" end
+  return milliers(n).." RF"
+end
+local function image(liste, ox, oy)
+  for _,r in ipairs(liste) do
+    local x = ox + r[1]
+    for h in r[5]:gmatch("%x%x") do
+      local n = tonumber(h, 16)
+      L.cell(x, oy + r[2], n == 0 and " " or unicode.char(0x2800 + n), r[3], r[4])
+      x = x + 1
+    end
+  end
+end
+local function cadre(x, y, w, h, titre)
+  for xx=x+1,x+w-2 do L.cell(xx, y, "─", BLEU, NOIR) L.cell(xx, y+h-1, "─", BLEU, NOIR) end
+  for yy=y+1,y+h-2 do L.cell(x, yy, "│", BLEU, NOIR) L.cell(x+w-1, yy, "│", BLEU, NOIR) end
+  L.cell(x, y, "┌", BLEU, NOIR) L.cell(x+w-1, y, "┐", BLEU, NOIR)
+  L.cell(x, y+h-1, "└", BLEU, NOIR) L.cell(x+w-1, y+h-1, "┘", BLEU, NOIR)
+  L.text(x+3, y, " "..titre.." ", NOIR, BLEU)
+end
+
+local function dessiner()
+  local e = M.lire()
+  local conso = M.mesurer(e)
+  if computer.uptime() - dernierPoint >= 1.5 then
+    dernierPoint = computer.uptime()
+    courbe[#courbe+1] = conso or 0
+    while #courbe > 40 do table.remove(courbe, 1) end
+  end
+  L.clear()
+  L.fill(0, 0, 160, 50, NOIR)
+  L.fill(0, 0, 160, 3, 0x662400)
+  L.ctext(0, 160, 1, "E 2 P Z   —   C E N T R A L E   D E S   A N C I E N S", 0xFFDB00, 0x662400)
+  cadre(1, 4, 66, 24, e and e.taille == 1 and "LE SLOT" or "LE HUB")
+  cadre(68, 4, 91, 24, e and e.taille == 1 and "L'E2PZ" or "LES TROIS E2PZ")
+  cadre(1, 29, 66, 15, "ÉNERGIE")
+  cadre(68, 29, 91, 15, "CONSOMMATION DE LA DERNIÈRE MINUTE")
+  if not e then
+    L.ctext(1, 66, 16, "Hub d'E2PZ introuvable : vérifie le câble.", 0xFFB600, NOIR)
+  else
+    if e.taille == 3 then
+      image(e.engage and dessins.hubOn or dessins.hubOff, 9, 6)
+      for k=1,3 do
+        if not e.present[k] then image(dessins[(e.engage and "trouOn" or "trouOff")..k], 9, 6) end
+      end
+    end
+    local centres = e.taille == 1 and {113} or {84, 113, 142}
+    for i,c in ipairs(centres) do
+      if e.present[i] then image(e.engage and dessins.cristalOn or dessins.cristalOff, c-7, 9) end
+      local s = "E2PZ "..i.." : "..(not e.present[i] and "vide" or e.pct[i] and (e.pct[i].." %") or "-- %")
+      L.ctext(c-12, 24, 24, s, e.pct[i] and VERT or GRIS, NOIR)
+      L.fill(c-10, 25, 20, 1, 0x2D2D2D)
+      local n = e.pct[i] and math.floor(e.pct[i]/5 + 0.5) or 0
+      if n > 0 then L.fill(c-10, 25, n, 1, VERT) end
+    end
+    local function ligne(y, titre, valeur, c)
+      L.text(5, y, titre, GRIS, NOIR) L.text(33, y, valeur, c or BLANC, NOIR)
+    end
+    ligne(32, "Énergie totale", e.total and energie(e.total) or e.mouvement and "en mouvement…" or "illisible (désengagés)")
+    ligne(36, "Consommation instantanée", e.total and (conso and (milliers(conso).." RF/t") or "mesure…") or "--")
+    local autonomie = "--"
+    if e.total and conso then
+      autonomie = conso > 0 and ("environ "..milliers(e.total/conso/20/3600).." heures de jeu") or "rien ne consomme"
+    end
+    ligne(40, "Autonomie à ce rythme", autonomie)
+  end
+  local maxi = 1
+  for _,v in ipairs(courbe) do maxi = math.max(maxi, v) end
+  for i,v in ipairs(courbe) do
+    local x = 72 + (40 - #courbe + i - 1)*2
+    local h = v > 0 and math.max(1, math.floor(v/maxi*18 + 0.5)) or 0
+    for k=0,h-1 do L.cell(x, 40 - k//2, k%2 == 0 and "▄" or "█", 0xFF9200, NOIR) end
+  end
+  L.text(72, 41, "il y a 1 min", GRIS, NOIR) L.text(141, 41, "maintenant", GRIS, NOIR)
+  L.text(72, 30, "maximum : "..milliers(maxi > 1 and maxi or 0).." RF/t", GRIS, NOIR)
+  if e and not e.mouvement then
+    L.button(30, 45, 40, 3, e.engage and "Désengager les E2PZ" or "Engager les E2PZ",
+      e.engage and 0x990000 or 0x009200, BLANC, function() M.basculer() end)
+  end
+  L.button(90, 45, 40, 3, "QUITTER", 0x2D2D2D, BLANC, function() running = false end)
+  L.ctext(0, 160, 49, "Créé et développé par LeMisterart assisté par IA Claude", 0x787878, NOIR)
+  L.flush()
+end
+
+if gpu.maxResolution() < 160 then
+  io.stderr:write("Il faut une carte graphique et un écran de niveau 3.\n")
+  return
+end
+local ancienL, ancienH = gpu.getResolution()
+gpu.setResolution(160, 50)
+L.invalidate()
+local ok, err = xpcall(function()
+  while running do
+    dessiner()
+    local e = L.pull(0.5)
+    if e[1] == "touch" then L.click(e[3], e[4])
+    elseif e[1] == "interrupted" then running = false end
+  end
+end, debug.traceback)
+gpu.setBackground(NOIR)
+gpu.setForeground(BLANC)
+gpu.setResolution(ancienL, ancienH)
+require("term").clear()
+if not ok then error(err, 0) end
 --@@FIN
 --@@FICHIER /ags/SG_Dialer_SGC.lua
 --[[
@@ -9032,7 +10028,14 @@ end
 local screen = component.proxy(component.gpu.getScreen())
 -- Les traits de cadre dessines en blanc prennent la couleur du theme
 Theme = {frame=0x3399FF, ring=0xA5A5A5}
-local realGpu = component.gpu
+-- Réduite dans la barre (ajout LeMisterart et IA Claude) : la porte travaille sans dessiner
+local vraiGpu = component.gpu
+local DESSINS = {set=true, fill=true, copy=true, setForeground=true, setBackground=true}
+local function muet() end
+local realGpu = setmetatable({}, {__index=function(_, k)
+  if DESSINS[k] and _G.misterartPorteCachee then return muet end
+  return vraiGpu[k]
+end})
 local foreground = 0xFFFFFF
 local gpu = setmetatable({}, {__index=realGpu})
 function gpu.setForeground(color)
@@ -12815,6 +13818,7 @@ local EventListeners = {
   end),
 
   key_down = event.listen("key_down", function(_, keyboardAddress, chr, code, playerName)
+    if _G.misterartPorteCachee then return end
     if Ecran.autreClavier(keyboardAddress) then return end
     User = playerName
     table.insert(keyCombo, code)
@@ -12829,6 +13833,7 @@ local EventListeners = {
   end),
 
   key_up = event.listen("key_up", function(_, keyboardAddress, chr, code, playerName)
+    if _G.misterartPorteCachee then return end
     if Ecran.autreClavier(keyboardAddress) then return end
     keyCombo = {}
     if Accueil.actif then return end
@@ -12856,6 +13861,7 @@ local EventListeners = {
   end),
 
   touch = event.listen("touch", function(_, screenAddress, x, y, button, playerName)
+    if _G.misterartPorteCachee then return end
     if Ecran.autre(screenAddress) then return end
     if Accueil.actif then return end
     local status, err = xpcall(function()
@@ -12879,6 +13885,7 @@ local EventListeners = {
   end),
 
   scroll = event.listen("scroll", function(_, screenAddress, x, y, direction, playerName)
+    if _G.misterartPorteCachee then return end
     if Ecran.autre(screenAddress) then return end
       if Accueil.actif then return end
       GateEntriesWindow.increment(direction*-1)
@@ -12896,7 +13903,31 @@ local EventListeners = {
     -- end
   -- end),
 
+  misterart_reprise = event.listen("misterart_reprise", function()   -- retour depuis la barre : tout redessiner
+    gpu.setForeground(0xFFFFFF) gpu.setBackground(0x000000)
+    gpu.fill(1, 1, 160, 50, " ")
+    gpu.set(1, 2,  "╔╡Adresses╞═══════════════╡Historique╞╗")
+    gpu.set(1, 40, "╚═════════════════════════════════════╝")
+    gpu.fill(1, 3, 1, 37, "║")
+    gpu.fill(39, 3, 1, 37, "║")
+    GateEntriesWindow.update()
+    QuitButton:display()
+    HelpWindow.visible = false
+    HelpButton:display()
+    glyphListWindow.glyphType = nil          -- redessine aussi le cadre des symboles
+    mainInterface()
+    displayInfoCenter()
+    CloseGateButton:display()
+    displaySystemStatus()
+    if IrisType ~= nil and IrisType ~= "NULL" then IrisToggleButton:display() end
+    if sg.dialedAddress ~= nil and sg.dialedAddress ~= "[]" then
+      glyphListWindow.showAddress()
+      for i in ipairs(DialedAddress) do gateRingDisplay.dialedChevrons(i, true) end
+    end
+  end),
+
   interruptedEvent = event.listen("interrupted", function()
+    if _G.misterartPorteCachee then return end
     if isAuthorized(User, AdminOnlySettings.Quit) then
       wasTerminated = true
       MainLoop = false
