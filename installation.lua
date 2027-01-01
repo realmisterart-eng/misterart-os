@@ -18,7 +18,7 @@ end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
 for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 535141 - dejaLa) + 30*1024
+local besoin = math.max(0, 536319 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -2740,14 +2740,22 @@ function V.alerteE2PZ(pct, seuil)
   return true
 end
 
----------------------------------------------------------------- bouton « réduire » sur les applications
-local REDUIRE = {x=158, y=0}
+---------------------------------------------------------------- boutons « — » et « × » sur les applications
+local REDUIRE, FERMER = {x=151}, {x=156}           -- 4 colonnes sur 2 lignes chacun, en haut à droite
+local function boutonFenetre(x)
+  bloc(x, 0, 4, 2, GR)
+  txt(x, 0, "▏", BL, GR) txt(x, 1, "▏", BL, GR)
+  txt(x+3, 0, "▕", 0x4B4B4B, GR) txt(x+3, 1, "▕", 0x4B4B4B, GR)
+end
 local function dessinerReduire()
   local g = gpu()
   local fg, fp, bg, bp
   if g.getForeground then fg, fp = g.getForeground() bg, bp = g.getBackground() end
-  bloc(REDUIRE.x, REDUIRE.y, 2, 2, GR)
-  txt(REDUIRE.x, REDUIRE.y+1, "▬▬", NOIR, GR)
+  boutonFenetre(REDUIRE.x)
+  txt(REDUIRE.x+1, 1, "▄▄", NOIR, GR)
+  boutonFenetre(FERMER.x)
+  txt(FERMER.x+1, 0, "╲╱", 0xD20000, GR)
+  txt(FERMER.x+1, 1, "╱╲", 0xD20000, GR)
   if fg then g.setForeground(fg, fp) g.setBackground(bg, bp) end
 end
 
@@ -2870,8 +2878,9 @@ local function traiter(s)
   end
   local apps = package.loaded.misterart_apps
   if V.mode == nil and apps and apps.co and not V.cachee then      -- une application est à l'écran
-    if nom == "touch" and monEcran(s) and s[3]-1 >= REDUIRE.x and s[4]-1 < REDUIRE.y+2 then
-      apps.reduire = true
+    if nom == "touch" and monEcran(s) and s[4]-1 < 2 and s[3]-1 >= REDUIRE.x then
+      if s[3]-1 >= FERMER.x then computer.pushSignal("misterart_fermer")   -- comme l'ancien « Quitter »
+      elseif s[3]-1 < REDUIRE.x+4 then apps.reduire = true end
       return true
     end
     if computer.uptime() - dernierReduire >= 0.4 then
@@ -5228,6 +5237,11 @@ function B.nomDe(a)
   local p = connus[a]
   return p and p.nom ~= "" and p.nom or "Ordinateur sans nom"
 end
+local REVEIL = "MOS_REVEIL"                  -- rallume un ordinateur éteint (carte réseau)
+function B.reveiller(a)
+  local m = modem()
+  if m then pcall(m.send, a, PORT, REVEIL) end
+end
 function B.oublier(a) connus[a], vus[a] = nil, nil ecrireFichier(F_PCS, connus) end
 
 local function presence(a, nom, machines)
@@ -5445,6 +5459,7 @@ function B.demarrer()
   local m = modem()
   if minuterie or not m then return end
   m.open(PORT)
+  if m.setWakeMessage then pcall(m.setWakeMessage, REVEIL) end
   if B.central() then m.open(PORT_ETAT) end
   if m.isWireless and m.isWireless() then m.setStrength(400) end
   event.listen("modem_message", recevoir)
@@ -6129,7 +6144,7 @@ local function dessinerFenetre(f, actif)
   relief(x+w-9, y, 4, 2, GR2, false, 0x000000, nil, function() f.reduite = true table.remove(fenetres, rang(f.id)) table.insert(fenetres, 1, f) end)
   L.text(x+w-8, y, "▁", 0x000000, GR2)
   relief(x+w-5, y, 4, 2, GR2, false, 0x000000, nil, function() fermer(f.id) end)
-  L.text(x+w-4, y, "×", 0x000000, GR2)
+  L.text(x+w-4, y, "×", 0xD20000, GR2)
 end
 
 ----------------- icônes du bureau
@@ -6588,7 +6603,7 @@ local function parametres()
   L.fill(8, 2, 144, 3, titre)
   txt(11, 3, "Paramètres"..(dossier > 0 and "  >  "..DOSSIERS[dossier].nom or ""), BL, titre)
   btn(137, 2, 7, 3, "▁▁", function() vue, reglagesReduits = "bureau", true end, GC, NOIR)
-  btn(145, 2, 7, 3, "✕", quitterParametres, 0x990000, BL)
+  btn(145, 2, 7, 3, "✕", quitterParametres, 0xC3C3C3, 0xD20000)
   if securite.actif() then
   end
   barreAdresse()
@@ -7157,7 +7172,6 @@ local function desk()
   for i=1,16 do if cfg.on[i] then n = n+1 end end
   text(3, 1, "● "..n..(n > 1 and " pièces allumées" or " pièce allumée"), 0x66FF40, 0x0F0F0F)
   button(130, 0, 14, 3, "≡ MENU", 0x3349AA, 0xFFFFFF, function() window, pick = "menu", false end)
-  button(146, 0, 12, 3, "QUITTER", 0x990000, 0xFFFFFF, function() running = false end)
   for i=1,16 do switch(i) end
   button(8, 33, 30, 3, "☀ TOUT ALLUMER", 0xFFB600, 0x000000, function() pick = false setAll(true) end)
   button(44, 33, 30, 3, "☾ TOUT ÉTEINDRE", 0x333380, 0xFFFFFF, function() pick = false setAll(false) end)
@@ -7265,7 +7279,7 @@ local function main()
       if e[3] == 13 then validName()
       elseif e[3] == 8 then input.text = unicode.sub(input.text, 1, unicode.len(input.text)-1)
       else typeChar(e[3]) end
-    elseif e[1] == "interrupted" then running = false end
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
   end
 end
 
@@ -7643,7 +7657,6 @@ local function desk()
   for i=1,16 do if cfg.on[i] then n = n+1 end end
   text(3, 2, "SOUS TENSION : "..n.."/16", 0x66FF40, 0x0F0F0F)
   button(130, 1, 14, 3, "≡ MENU", 0x4B4B4B, 0xFFFFFF, function() window, pick = "menu", false end)
-  button(146, 1, 12, 3, "QUITTER", 0x990000, 0xFFFFFF, function() running = false end)
   for i=1,16 do cabinet(i) end
   rect(0, 68, W, 2, 0x4B4B4B)
   button(4, 36, 36, 3, "☀ TOUT ENCLENCHER", 0xFFB600, 0x000000, function() pick = false setAll(true) end)
@@ -7751,7 +7764,7 @@ local function main()
       if e[3] == 13 then validName()
       elseif e[3] == 8 then input.text = unicode.sub(input.text, 1, unicode.len(input.text)-1)
       else typeChar(e[3]) end
-    elseif e[1] == "interrupted" then running = false end
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
   end
 end
 
@@ -8126,7 +8139,6 @@ local function styleNuclear()
   for x=0,W-1 do
     for _,yy in ipairs({0,1,98,99}) do pix(x, yy, math.floor((x+yy)/4) % 2 == 0 and Y or 0x000000) end
   end
-  button(2, 2, 11, 1, "QUITTER", 0x990000, 0xFFFFFF, quit)
   button(15, 2, 12, 1, "RÉGLAGES", 0x4B4B4B, 0xFFFFFF, settings)
   if lowE or lowF then
     local msg = (lowE and lowF) and "ÉNERGIE BASSE · YELLORIUM BAS" or (lowE and "ÉNERGIE BASSE" or "YELLORIUM BAS")
@@ -8247,7 +8259,6 @@ local function styleDashboard()
   fill(0, 0, W, 3, 0x332480)
   if package.loaded.misterart_securite then package.loaded.misterart_securite.placer({x=36, y=0}) end
   text(2, 1, unicode.sub(unicode.upper(cfg.name), 1, 14).." · TABLEAU DE BORD")
-  button(46, 0, 10, 3, "QUITTER", 0x990000, 0xFFFFFF, quit)
   muteButton(58, 0, 19, 3, 0xCC2400)
   button(80, 0, 13, 3, "NOM", 0x6649C0, 0xFFFFFF, rename)
   button(96, 0, 18, 3, "STYLE ►", 0x0092C0, 0xFFFFFF, nextStyle)
@@ -8378,7 +8389,6 @@ local function draw()
     fill(0, 0, W, H, 0x0F0F0F)
     ctext(0, W, 22, problem, 0xFFDB00)
     ctext(0, W, 24, "Nouvel essai automatique...", 0x969696)
-    button(68, 30, 24, 3, "QUITTER", 0x990000, 0xFFFFFF, quit)
   else
     if cfg.style == 2 then styleDashboard() else styleNuclear() end
     if showSettings then settingsWindow() end
@@ -8443,7 +8453,7 @@ local function main()
     local e = require("misterart_lib").pull(0.25)
     if e[1] == "touch" then onTouch(e[3], e[4]) draw()
     elseif e[1] == "key_down" then onKey(e[3], e[4]) if naming then draw() end
-    elseif e[1] == "interrupted" then running = false end
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
   end
 end
 
@@ -8727,7 +8737,6 @@ local function header(title, color)
   fill(0, 0, W, 3, 0x0F2440)
   ctext(0, W, 1, title, color)
   text(3, 1, "● LABO OUVERT", 0x00FF80)
-  button(146, 0, 12, 3, "QUITTER", 0x990000, 0xFFFFFF, function() running = false end)
 end
 local function helix(x0, y0, h, phase, lit)
   local rungs = {0xFF4940, 0xFFDB00, 0x00DBFF}
@@ -8907,7 +8916,7 @@ local function main()
       for _,b in ipairs(buttons) do
         if x >= b.x and x < b.x+b.w and y >= b.y and y < b.y+b.h then b.action() break end
       end
-    elseif e[1] == "interrupted" then running = false end
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
   end
 end
 
@@ -9096,7 +9105,6 @@ local function dessinerReservoir()
   L.fill(0, 0, 160, 3, 0x664900)
   L.ctext(0, 160, 1, L.spaced("CHAUFFERIE — RÉSERVOIR"), JAUNE, 0x664900)
   L.button(2, 0, 20, 3, "◂ COMPRESSEUR", 0x996D00, 0xFFFFFF, function() validerSaisie() vue = "compresseur" end)
-  L.button(146, 0, 12, 3, "QUITTER", 0x990000, 0xFFFFFF, function() running = false end)
 
   -- cuve
   L.rect(14, 12, 24, 4, 0x996D00) L.rect(10, 14, 32, 2, 0x996D00)
@@ -9175,7 +9183,7 @@ local function dessinerReservoir()
 
   local msg = alerte()
   if msg then L.fill(30, 46, 100, 3, 0x990000) L.ctext(30, 100, 47, msg, 0xFFFFFF, 0x990000)
-  else L.ctext(0, 160, 47, "Niveau calculé avec la pression (100 % = "..fr(cfg.arret).." bar)  ·  "..(package.loaded.misterart_reseau and "La surveillance continue après « Quitter »" or "« Quitter » arrête le compresseur").."", 0xC3C3C3, BG) end
+  else L.ctext(0, 160, 47, "Niveau calculé avec la pression (100 % = "..fr(cfg.arret).." bar)  ·  "..(package.loaded.misterart_reseau and "La surveillance continue après fermeture (×)" or "Fermer (×) arrête le compresseur").."", 0xC3C3C3, BG) end
 end
 
 local function dessiner()
@@ -9183,7 +9191,6 @@ local function dessiner()
   L.fill(0, 0, 160, 50, BG)
   L.fill(0, 0, 160, 3, 0x664900)
   L.ctext(0, 160, 1, L.spaced("CHAUFFERIE — COMPRESSEUR"), 0xF0DB80, 0x664900)
-  L.button(146, 0, 12, 3, "QUITTER", 0x990000, 0xFFFFFF, function() running = false end)
   L.button(2, 0, 20, 3, "◉ RÉSERVOIR ▸", 0x0066BF, 0xFFFFFF, function() vue = "reservoir" end)
   for _,y in ipairs({10, 88}) do
     L.rect(0, y, 160, 1, 0xCC9240) L.rect(0, y+1, 160, 2, CUIVRE)
@@ -9246,7 +9253,7 @@ local function dessiner()
 
   local msg = alerte()
   if msg then L.fill(30, 46, 100, 3, 0x990000) L.ctext(30, 100, 47, msg, 0xFFFFFF, 0x990000)
-  else L.ctext(0, 160, 47, "Mesure : "..capteur.."   ·   "..(package.loaded.misterart_reseau and "La surveillance continue après « Quitter »" or "« Quitter » arrête le compresseur").."", 0xC3C3C3, BG) end
+  else L.ctext(0, 160, 47, "Mesure : "..capteur.."   ·   "..(package.loaded.misterart_reseau and "La surveillance continue après fermeture (×)" or "Fermer (×) arrête le compresseur").."", 0xC3C3C3, BG) end
 end
 
 -- avec la carte réseau, la surveillance continue en arrière-plan après « Quitter »
@@ -9289,7 +9296,7 @@ local function main()
       if e[3] >= 48 and e[3] <= 57 then if #saisie < 6 then saisie = saisie..string.char(e[3]) end
       elseif e[4] == 14 then saisie = saisie:sub(1, -2)
       elseif e[3] == 13 then validerSaisie() end
-    elseif e[1] == "interrupted" then running = false end
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
   end
 end
 if reseau and reseau.comp then
@@ -9457,6 +9464,21 @@ end
 ---------------------------------------------------------------- liste des ordinateurs
 local NOMS_M = {porte="Porte", reacteur="Réacteur", compresseur="Compresseur", eclairage="Éclairage",
   arc="Lampes arc", labo="Laboratoire", hub="Hub d'E2PZ"}
+local aOublier = nil                         -- ordinateur en attente de confirmation
+local function fenetreOubli()
+  if not aOublier then return end
+  local p = aOublier
+  L.clear()
+  relief(44, 13, 72, 18, GR)
+  L.fill(45, 13, 70, 2, NAVY)
+  L.text(47, 13, "Oublier un ordinateur", BLANC, NAVY)
+  L.ctext(44, 72, 18, "Es-tu sûr de vouloir oublier cet ordinateur ?", NOIR, GR)
+  L.ctext(44, 72, 20, "« "..p.nom.." »", NAVY, GR)
+  L.ctext(44, 72, 22, "Il reviendra tout seul dès qu'il sera rallumé.", 0x4B4B4B, GR)
+  relief(52, 25, 24, 3, CLAIR, "Oui, l'oublier", function() base.oublier(p.adresse) aOublier = nil end)
+  relief(84, 25, 24, 3, 0xFFF0A0, "Non", function() aOublier = nil end)
+end
+
 local function ordinateurs()
   L.fill(8, 4, 144, 39, BLANC)
   L.fill(8, 4, 144, 1, GR)
@@ -9479,7 +9501,8 @@ local function ordinateurs()
       if p.enLigne then
         relief(122, y-1, 22, 3, GR, "♪ Sonner", function() base.sonner(p.adresse) note = "Sonnerie envoyée à "..p.nom end)
       else
-        relief(122, y-1, 22, 3, GR, "Oublier", function() base.oublier(p.adresse) end)
+        relief(122, y-1, 11, 3, GR, "Allumer", function() base.reveiller(p.adresse) note = "Allumage envoyé à "..p.nom end)
+        relief(134, y-1, 10, 3, GR, "Oublier", function() aOublier = p end)
       end
     end
   end
@@ -9769,8 +9792,7 @@ local function dessiner()
   L.fill(0, 2, 160, 45, GR)
   L.fill(0, 0, 160, 2, NAVY)
   L.text(3, 0, "Centre de contrôle — MA BASE", BLANC, NAVY)
-  relief(153, 0, 5, 2, GR, nil, function() running = false end)
-  L.text(155, 0, "×", NOIR, GR)
+  -- « — » et « × » sont dessinés par misterart_securite
   if base.parti() then
     L.button(126, 0, 22, 2, "◄ Je rentre", 0xFFF0A0, NOIR, function() base.rentrer() note = "Tout est rallumé" end)
   else
@@ -9792,6 +9814,7 @@ local function dessiner()
   if note then L.text(157 - unicode.len(note), 48, note, NAVY, GR) end
   if maj then fenetreMaj() end
   fenetreDepart()
+  fenetreOubli()
   L.flush()
 end
 
@@ -9809,7 +9832,7 @@ local ok, err = xpcall(function()
     local e = L.pull(choixTemps == "compte" and 0.5 or 1)
     if e[1] == "modem_message" then recevoir(e) recevoirMaj(e)
     elseif e[1] == "touch" then L.click(e[3], e[4])
-    elseif e[1] == "interrupted" then running = false end
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
   end
 end, debug.traceback)
 L.clear()
@@ -9918,7 +9941,6 @@ local function dessiner()
     L.button(30, 45, 40, 3, e.engage and "Désengager les E2PZ" or "Engager les E2PZ",
       e.engage and 0x990000 or 0x009200, BLANC, function() M.basculer() end)
   end
-  L.button(90, 45, 40, 3, "QUITTER", 0x2D2D2D, BLANC, function() running = false end)
   L.ctext(0, 160, 49, "Créé et développé par LeMisterart assisté par IA Claude", 0x787878, NOIR)
   L.flush()
 end
@@ -9935,7 +9957,7 @@ local ok, err = xpcall(function()
     dessiner()
     local e = L.pull(0.5)
     if e[1] == "touch" then L.click(e[3], e[4])
-    elseif e[1] == "interrupted" then running = false end
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
   end
 end, debug.traceback)
 gpu.setBackground(NOIR)
@@ -13915,6 +13937,9 @@ local EventListeners = {
     -- end
   -- end),
 
+  misterart_fermer = event.listen("misterart_fermer", function()   -- bouton « × » en haut à droite
+    if not _G.misterartPorteCachee then QuitButton.func() end
+  end),
   misterart_reprise = event.listen("misterart_reprise", function()   -- retour depuis la barre : tout redessiner
     gpu.setForeground(0xFFFFFF) gpu.setBackground(0x000000)
     gpu.fill(1, 1, 160, 50, " ")
@@ -13923,7 +13948,6 @@ local EventListeners = {
     gpu.fill(1, 3, 1, 37, "║")
     gpu.fill(39, 3, 1, 37, "║")
     GateEntriesWindow.update()
-    QuitButton:display()
     HelpWindow.visible = false
     HelpButton:display()
     glyphListWindow.glyphType = nil          -- redessine aussi le cadre des symboles
@@ -14200,7 +14224,6 @@ local status, err = xpcall(function()
   GateEntriesWindow.set()
 
   ChildThread.debugWindowThread:suspend()
-  QuitButton:display()
   HelpWindow.visible = false
   HelpButton:display()
   glyphListWindow.initialize(GateType)
