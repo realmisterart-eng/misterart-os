@@ -18,7 +18,7 @@ end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
 for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_graines.lua", "/usr/lib/misterart_reservoir.lua", "/usr/lib/misterart_ecrans.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/usr/misterart/reservoir_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 614124 - dejaLa) + 30*1024
+local besoin = math.max(0, 612165 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -11436,28 +11436,6 @@ _G.agsProperlyClosed = false
 
 -- Declarations --------------------------------------------------------------------
 local sg = component.stargate
--- mesure (provisoire) : combien de temps la porte est-elle interrogée entre deux chevrons ?
-Mesure = {nb=0, temps={}, total=0, trou=0}
-do
-  local vrai, horloge = sg, require("computer").uptime
-  local function compter(k, debut)
-    local d = horloge() - debut
-    Mesure.nb, Mesure.total = Mesure.nb + 1, Mesure.total + d
-    Mesure.temps[k] = (Mesure.temps[k] or 0) + d
-  end
-  sg = setmetatable({}, {__index=function(_, k)
-    local debut = horloge()
-    local v = vrai[k]
-    local mt = type(v) == "table" and getmetatable(v)
-    if type(v) ~= "function" and not (mt and mt.__call) then compter(k, debut) return v end
-    return function(...)
-      local a = horloge()
-      local r = table.pack(v(...))
-      compter(k, a)
-      return table.unpack(r, 1, r.n)
-    end
-  end, __newindex=function(_, k, v) vrai[k] = v end})
-end
 
 local GlyphsMW = {"Andromeda","Aquarius","Aries","Auriga","Bootes","Cancer","Canis Minor","Capricornus","Centaurus","Cetus","Corona Australis","Crater","Equuleus","Eridanus","Gemini","Hydra","Leo","Leo Minor","Libra","Lynx","Microscopium","Monoceros","Norma","Orion","Pegasus","Perseus","Pisces","Piscis Austrinus","Sagittarius","Scorpius","Sculptor","Scutum","Serpens Caput","Sextans","Taurus","Triangulum","Virgo"}
 local GlyphsPG = {"Aaxel","Abrin","Acjesis","Aldeni","Alura","Amiwill","Arami","Avoniv","Baselai","Bydo","Ca Po","Danami","Dawnre","Ecrumig","Elenami","Gilltin","Hacemill","Hamlinto","Illume","Laylox","Lenchan","Olavii","Once El","Poco Re","Ramnon","Recktic","Robandus","Roehi","Salma","Sandovi","Setas","Sibbron","Tahnan","Zamilloz","Zeo"}
@@ -13413,11 +13391,6 @@ function dialNext(dialed)
       end
     else
       sg.engageSymbol(glyph)
-      -- chronomètre (provisoire) : temps passé par l'ordinateur avant de demander le symbole suivant
-      local t = computer.uptime()
-      if dialed > 0 and ChronoRecu then ChronoPC = t - ChronoRecu end
-      ChronoDemande = t
-      Mesure.nb, Mesure.total, Mesure.temps, Mesure.trou, Mesure.vu = 0, 0, {}, 0, t
     end
   end
 end
@@ -14938,22 +14911,13 @@ local EventListeners = {
     if Accueil.actif then return end
     if not ComputerDialingWithDHD then
       if ComputerDialingInterlocked then
-        ChronoRecu = computer.uptime()
-        local chrono = ""
-        if ChronoDemande then chrono = string.format("   [porte %.1f s", ChronoRecu - ChronoDemande)
-          ..((num > 1 and ChronoPC) and string.format(" | ordinateur %.1f s]", ChronoPC) or "]")
-          local pire, duree = "rien", 0
-          for k,v in pairs(Mesure.temps) do if v > duree then pire, duree = k, v end end
-          local trou = math.max(Mesure.trou, ChronoRecu - (Mesure.vu or ChronoRecu))
-          chrono = chrono..string.format("  E2 : %d questions %.1f s (%s), blocage %.1f s", Mesure.nb, Mesure.total, pire, trou)
-        end
         if HasRedstone then
           redstone.setOutput(sides[RS_Settings.ChevronEngagedSide], 0)
           -- event.timer(0.5, function() redstone.setOutput(sides[RS_Settings.ChevronEngagedSide], 0) end)
         end
         
         if lock then
-          alert("CHEVRON "..math.floor(num).." VERROUILLÉ"..chrono, 1)
+          alert("CHEVRON "..math.floor(num).." VERROUILLÉ", 1)
           if not AbortingDialing then sg.engageGate() end
           if not caller then os.sleep() end
         else
@@ -14962,7 +14926,7 @@ local EventListeners = {
           end        
           if not caller then os.sleep() end
           if not AbortingDialing then 
-            alert("CHEVRON "..math.floor(num).." ENCLENCHÉ"..chrono, 0)
+            alert("CHEVRON "..math.floor(num).." ENCLENCHÉ", 0)
             dialNext(num)
           end
         end
@@ -15584,11 +15548,6 @@ local status, err = xpcall(function()
     alert("CARNET PARTAGÉ ACTIVÉ", 1)
     Carnet.minuterie = event.timer(2, function() pcall(Carnet.synchroniser) end, math.huge)
   end
-  event.timer(0.05, function()
-    local t = computer.uptime()
-    if Mesure.vu then Mesure.trou = math.max(Mesure.trou, t - Mesure.vu) end
-    Mesure.vu = t
-  end, math.huge)
   Alerte.minuterie = event.timer(0.05, function() pcall(Alerte.maj) end, math.huge)
 
   ChildThread.gateStatusThread = thread.create(function()
