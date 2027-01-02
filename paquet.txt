@@ -12411,9 +12411,18 @@ ChildThread.statusThread = thread.create(function()
       elseif ComputerDialingInterlocked then
         gateRingDisplay.status()
         os.sleep(0.8)
-      else
+      elseif GateType == "UN" and (DialingInterlocked or GateStatusString == "dialing") then
         displaySystemStatus()
         os.sleep(0.05)
+      else
+        -- au repos : la porte est interrogée calmement, sinon les clics attendent plusieurs secondes
+        if computer.uptime() - (dernierEtat or 0) >= 1.5 then
+          dernierEtat = computer.uptime()
+          displaySystemStatus()
+        else
+          gateRingDisplay.status()
+        end
+        os.sleep(0.4)
       end
     end
   end, debug.traceback)
@@ -15515,7 +15524,7 @@ local status, err = xpcall(function()
         end
       end
       freeMemoryPercent = tostring(math.floor((computer.freeMemory()/computer.totalMemory())*100)).."%"
-      os.sleep(ComputerDialingInterlocked and 0.5 or 0.1)   -- traite TOUS les signaux en attente (clics, réseau), pas un seul par tour
+      os.sleep(0.5)   -- traite TOUS les signaux en attente (clics, réseau), pas un seul par tour
     end
   end)
 
@@ -15523,7 +15532,7 @@ local status, err = xpcall(function()
 
   -- Main Loop just to keep AGS alive. --
   while MainLoop and HadNoError do
-    os.sleep(1)
+    os.sleep(0.2)
   end
   
 end, debug.traceback)
