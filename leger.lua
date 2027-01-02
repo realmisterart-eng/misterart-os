@@ -18,8 +18,8 @@ if computer.totalMemory() < 1048576 then
 end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
-for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_graines.lua", "/usr/lib/misterart_reservoir.lua", "/usr/lib/misterart_spacem.lua", "/usr/lib/misterart_ecrans.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/usr/misterart/reservoir_app.lua", "/usr/misterart/spacem_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 640051 - dejaLa) + 30*1024
+for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_graines.lua", "/usr/lib/misterart_reservoir.lua", "/usr/lib/misterart_spacem.lua", "/usr/lib/misterart_navale.lua", "/usr/lib/misterart_ecrans.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/usr/misterart/reservoir_app.lua", "/usr/misterart/spacem_app.lua", "/usr/misterart/jeux_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
+local besoin = math.max(0, 666410 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -67,7 +67,7 @@ for ligne in source:lines() do
   end
 end
 source:close()
-if nombre ~= 29 or dans then
+if nombre ~= 31 or dans then
   return stop("Fichier d'installation incomplet : retéléchargez-le.")
 end
 

@@ -656,6 +656,118 @@ end
 
 return M
 --@@FIN
+--@@FICHIER /usr/lib/misterart_navale.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Bataille navale : les règles et l'ordinateur adversaire (aucun dessin ici).
+local M = {}
+M.FLOTTE = {{nom="Porte-avions", n=5}, {nom="Croiseur", n=4}, {nom="Contre-torpilleur", n=3},
+  {nom="Sous-marin", n=3}, {nom="Torpilleur", n=2}}
+
+-- les cases d'un bateau : numéros de 0 à 99 (colonne + 10 x ligne)
+function M.cases(x, y, n, h)
+  if x < 0 or y < 0 or (h and x + n or x + 1) > 10 or (h and y + 1 or y + n) > 10 then return nil end
+  local t = {}
+  for k=0,n-1 do t[#t+1] = h and (y*10 + x + k) or ((y+k)*10 + x) end
+  return t
+end
+function M.vide() return {bateaux={}, case={}, recus={}} end
+function M.poser(f, k, x, y, h)
+  local c = M.cases(x, y, M.FLOTTE[k].n, h)
+  if f.bateaux[k] or not c then return false end
+  for _,i in ipairs(c) do if f.case[i] then return false end end
+  f.bateaux[k] = {cases=c, touches=0}
+  for _,i in ipairs(c) do f.case[i] = k end
+  return true
+end
+function M.retirer(f, k)
+  if not f.bateaux[k] then return end
+  for _,i in ipairs(f.bateaux[k].cases) do f.case[i] = nil end
+  f.bateaux[k] = nil
+end
+function M.complete(f) for k=1,#M.FLOTTE do if not f.bateaux[k] then return false end end return true end
+function M.hasard(f)
+  f = f or M.vide()
+  for k=1,#M.FLOTTE do
+    while not f.bateaux[k] do M.poser(f, k, math.random(0, 9), math.random(0, 9), math.random(2) == 1) end
+  end
+  return f
+end
+function M.restants(f)
+  local n = 0
+  for _,b in pairs(f.bateaux) do if b.touches < #b.cases then n = n + 1 end end
+  return n
+end
+-- un tir sur la flotte : "eau", "touche" ou "coule" (et alors le numéro du bateau)
+function M.tir(f, i)
+  if f.recus[i] then return nil end
+  local k = f.case[i]
+  if not k then f.recus[i] = "eau" return "eau" end
+  local b = f.bateaux[k]
+  f.recus[i], b.touches = "touche", b.touches + 1
+  if b.touches >= #b.cases then return "coule", k end
+  return "touche"
+end
+
+---------------------------------------------------------------- l'ordinateur adversaire
+-- s ne contient que ce qu'un vrai joueur saurait : ses tirs, les bateaux coulés. Pas de triche.
+function M.memoire() return {tirs={}, coules={}, longueurs={5, 4, 3, 3, 2}} end
+function M.noter(s, i, res, k, cases)
+  s.tirs[i] = res == "eau" and "eau" or "touche"
+  if res == "coule" then
+    for _,c in ipairs(cases) do s.coules[c] = true end
+    for j,n in ipairs(s.longueurs) do if n == M.FLOTTE[k].n then table.remove(s.longueurs, j) break end end
+  end
+end
+local function libres(s)
+  local t = {}
+  for i=0,99 do if not s.tirs[i] then t[#t+1] = i end end
+  return t
+end
+local function auHasard(t) return t[math.random(#t)] end
+function M.choisir(niveau, s)
+  if niveau == 2 then                              -- NORMAL : cherche autour d'un bateau touché
+    local autour = {}
+    for i=0,99 do
+      if s.tirs[i] == "touche" and not s.coules[i] then
+        local x, y = i % 10, i // 10
+        for _,d in ipairs({{1,0}, {-1,0}, {0,1}, {0,-1}}) do
+          local a, b = x + d[1], y + d[2]
+          if a >= 0 and a < 10 and b >= 0 and b < 10 and not s.tirs[b*10 + a] then autour[#autour+1] = b*10 + a end
+        end
+      end
+    end
+    if #autour > 0 then return auHasard(autour) end
+  elseif niveau == 3 then                          -- DIFFICILE : compte toutes les places possibles
+    local note = {}
+    for _,n in ipairs(s.longueurs) do
+      for depart=0,99 do
+        for _,h in ipairs({true, false}) do
+          local c = M.cases(depart % 10, depart // 10, n, h)
+          if c then
+            local bon, touches = true, 0
+            for _,i in ipairs(c) do
+              if s.tirs[i] == "eau" or s.coules[i] then bon = false break end
+              if s.tirs[i] == "touche" then touches = touches + 1 end
+            end
+            if bon then
+              local poids = 1 + touches*40
+              for _,i in ipairs(c) do if not s.tirs[i] then note[i] = (note[i] or 0) + poids end end
+            end
+          end
+        end
+      end
+    end
+    local mieux, liste = 0, {}
+    for i=0,99 do
+      local v = note[i] or 0
+      if v > mieux then mieux, liste = v, {i} elseif v == mieux and v > 0 then liste[#liste+1] = i end
+    end
+    if #liste > 0 then return auHasard(liste) end
+  end
+  return auHasard(libres(s))                       -- FACILE : au hasard
+end
+return M
+--@@FIN
 --@@FICHIER /usr/lib/misterart_ecrans.lua
 -- Misterart OS : créé par LeMisterart et IA Claude
 -- Les écrans en plus : chacun affiche ce qu'on a choisi dans Paramètres → Écrans.
@@ -965,10 +1077,12 @@ return S
 -- Icônes des applications (24 x 24 points, style vieux Windows)
 local L = require("misterart_lib")
 local unicode = require("unicode")
-local P = {["a"]=0x0F0F0F, ["b"]=0xE1E1E1, ["c"]=0xFF9100, ["d"]=0xA5A5A5, ["e"]=0x0048BF, ["f"]=0x3391FF, ["g"]=0xCCFFFF, ["h"]=0xFFDA00, ["i"]=0xFFFFBF, ["j"]=0xCC6D00, ["k"]=0xC3C3C3, ["l"]=0x787878, ["m"]=0x4B4B4B, ["n"]=0x878787, ["o"]=0xD2D2D2, ["p"]=0xFFFF7F, ["q"]=0x5A5A5A, ["r"]=0xFFFFFF, ["s"]=0x696969, ["t"]=0xF0F0F0, ["u"]=0x99B6BF, ["v"]=0xCCDAFF, ["w"]=0xCCFFBF, ["x"]=0x33B63F, ["y"]=0x99FFBF, ["z"]=0xCC0000, ["A"]=0xCC483F, ["B"]=0x969696, ["C"]=0xFF917F, ["D"]=0xFFB600, ["E"]=0xB4B4B4, ["F"]=0x0F1840}
+local P = {["a"]=0x0F0F0F, ["b"]=0xE1E1E1, ["c"]=0xFF9100, ["d"]=0xA5A5A5, ["e"]=0x0048BF, ["f"]=0x3391FF, ["g"]=0xCCFFFF, ["h"]=0xFFDA00, ["i"]=0xFFFFBF, ["j"]=0xCC6D00, ["k"]=0xC3C3C3, ["l"]=0x787878, ["m"]=0x4B4B4B, ["n"]=0x878787, ["o"]=0xD2D2D2, ["p"]=0xFFFF7F, ["q"]=0x5A5A5A, ["r"]=0xFFFFFF, ["s"]=0x696969, ["t"]=0xF0F0F0, ["u"]=0x99B6BF, ["v"]=0xCCDAFF, ["w"]=0xCCFFBF, ["x"]=0x33B63F, ["y"]=0x99FFBF, ["z"]=0xCC0000, ["A"]=0xCC483F, ["B"]=0x969696, ["C"]=0xFF917F, ["D"]=0xFFB600, ["E"]=0xB4B4B4, ["F"]=0x0F1840, ["G"]=0x33FF40, ["H"]=0x006D00}
 local D = {
 reservoir={"........................","...aaaaaaaaaaaaaaaaaa...","...aaaaaaaaaaaaaaaaaa...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...affffffffffffffffa...","...affffffffffffffffa...","...affffffffffffffffa...","...affffffffffffffffa...","...affffffffffffffffa...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aaaaaaaaaaaaaaaaaa...","........................","........................"},
 spacem={"........................",".......FFFFFFFFFF.......","......FFFrFFFFFFFF......","....FFFFFFFFFFFFFFFFz...","...FFFFFFFFFFFFFFzzzz...","...FFrFFFFFFFFFFFttzz...","..FFFFFFFFFFFFFtttttzF..",".FFFFFFFFFFFFFFttttttFF.",".FFFFFFFFFFFFFttfftttFF.",".FFFFFFFFFFFFFttfftttFF.",".FFrFFFFFFFFztttttttFFF.",".FFFFFFFFFFzztttttttFFF.",".FFFFFFFFFFztttttttzFFF.",".FFFFkkkkkzzztttttzzFFF.",".FFFkkkkkkzzzzFtttzzFFF.",".FFkkkkklzkDDFFFtFzzFFF.",".FFkkllkkkDDDDFFFFFzFFF.","..FkkkkkkkDDDDDDFFFFFF..","...kkkkkkkkDDDDDDFFFF...","...kkkkkllkkDDDDFFFFF...","....kkkkkkkFFFFDFFFF....",".....kkkkkFFFrFFFF......",".......FFFFFFFFFF.......","........................"},
+jeux={"........................","........................","........................",".cccccccc...............",".ccccccccc..............",".aaaaaaaaaaaaaaaaaaaaaa.",".ahhhhhhhhhhhhhhhhhhhha.",".ahhhhhhhhhhhhhhhhhhhha.",".ahhhhhhhhhhhhhhhhhhhha.",".ahhhhhhhhhhhhhhhhhhhha.",".ahhhaaaaaaaaaaaaaahhha.",".ahhhaaaaaaaaaazzaahhha.",".ahhaaakkaaaaaazzaaahha.",".ahaaakkkkaaaaaaaeeaaha.",".ahaaaakkaaaaaaaaeeaaha.",".ahaaaakkaaaaaaaaaaaaha.",".ahaaaaaaaaaaaaaaaaaaha.",".ahaaaaaaahhhhaaaaaaaha.",".ahhaaaaahhhhhhaaaaahha.",".ahhhaaahhhhhhhhaaahhha.",".ahhhhhhhhhhhhhhhhhhhha.",".aaaaaaaaaaaaaaaaaaaaaa.","........................","........................"},
+navale={"........................",".........GGGHGG.........",".......GGaaaHaaGG.......",".....GGaaaaaHaaaaGG.....","....GaaaaaaaHaaaaaaG....","...GaaaaaaaaHaaaaaGaG...","...GaaaaaaHHHHaaaGGGG...","..GaaaaaHHaaHaHHGGGaaG..","..GaaaaHaaaaHaaGGGaaaG..",".GaaaaaHaaaaHaGGGaaaaaG.",".GaaaaHaaaaaHGGGaHaaaaG.",".GaaaaHaaaaaGGGaaHaaaaG.",".HHHHHHHHHHGGGHHHHHHHHH.",".GaaaaHaaaaaGaaaaHaaaaG.",".GaaazzzzaaaHaaaHaaaaaG.","..GaazzzzaaaHaaaHaaaaG..","..GaaaaaHHaaHaHHaaaaaG..","...GaaaaaaHHHHaaaaaaG...","...GaaaaaaaaHaaaaaaaG...","....GaaaaaaaHaaaaaaG....",".....GGaaaaaHaaaaGG.....",".......GGaaaHaaGG.......",".........GGGHGG.........","........................"},
 ecrans={"........................","........................",".aaaaaaaaaaaaaaaa.......",".akkkkkkkkkkkkkka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffaaaaaaaaaaaaaaaa.",".akffffakkkkkkkkkkkkkka.",".akffffakeeeeeeeeeeeeka.",".akkkkkakeeeeeeeeeeeeka.",".aaaaaaakeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akkkkkkkkkkkkkka.",".......aaaaaaaaaaaaaaaa.",".............aaaa.......",".............aaaa.......","........................"},
 e2pz={"......aaaaaaaaaaa.......",".....aacccccccccaa......","....accacccccccacca.....","...acccacccccccaccca....","..acccccaaaaaaaccccca...",".acccccaacccccaaccccca..","aaccccaccacccaccaccccaa.","acaacacccaaaaacccacaaca.","acccaaccacacacaccaaccca.","acccacaaccaaaccaacaccca.","acccaccaaaazzaaaccaccca.","acccaccacazzzzaaccaccca.","acccaccaaazzzzaaccaccca.","acccacaaccazzacaacaccca.","acccaaccacaaacaccaaccca.","acaacacccaaaaacccacaaca.","aaccccaccacccaccaccccaa.",".acccccaacccccaaccccca..","..acccccaaaaaaaccccca...","...acccacccccccaccca....","....accacccccccacca.....",".....aacccccccccaa......","......aaaaaaaaaaa.......","........................"},
 rapport={"........................","........aaaaaaaa........","........alllllla........","....aaaaallllllaaaaa....","....aDDDaaaaaaaaDDDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrreeeeeeeerrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrzzzzzzzzrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDDDDDDDDDDDDDDa....","....aaaaaaaaaaaaaaaa...."},
@@ -6787,13 +6901,14 @@ local APPS = {
   {id="e2pz", nom="E2PZ", chemin="/usr/misterart/e2pz_app.lua", besoin="zpmhub", manque="Aucun hub d'E2PZ relié à cet ordinateur."},
   {id="reservoir", nom="Réservoir eau", chemin="/usr/misterart/reservoir_app.lua", besoin="debug", manque="Il faut la Carte de débogueur dans cet ordinateur."},
   {id="spacem", nom="SpaceM", chemin="/usr/misterart/spacem_app.lua"},
+  {id="jeux", nom="Jeux", chemin="/usr/misterart/jeux_app.lua"},
   {id="ecrans", nom="Écrans", interne=true},
 }
 -- place du bouton cadenas dans chaque application (le réacteur la choisit selon son style)
-local CADENAS = {eclairage={x=120, y=0}, arc={x=120, y=0}, labo={x=135, y=0}, compresseur={x=135, y=0}, central={x=118, y=0}, e2pz={x=135, y=0}, reservoir={x=135, y=0}, spacem={x=135, y=0}}
+local CADENAS = {eclairage={x=120, y=0}, arc={x=120, y=0}, labo={x=135, y=0}, compresseur={x=135, y=0}, central={x=118, y=0}, e2pz={x=135, y=0}, reservoir={x=135, y=0}, spacem={x=135, y=0}, jeux={x=135, y=0}}
 local DESCRIPTIONS = {central="Toute la base", porte="Just Stargate", eclairage="Lampes de la base", arc="Projecteurs",
   reacteur="Extreme Reactors", labo="Cultures et recherche", compresseur="Air comprimé",
-  e2pz="Centrale des Anciens", reservoir="Eau et pompe", spacem="Base de lancement", ecrans="Écrans en plus"}
+  e2pz="Centrale des Anciens", reservoir="Eau et pompe", spacem="Base de lancement", jeux="Dossier de jeux", ecrans="Écrans en plus"}
 local running, menu, message = true, false, nil
 local selection, dernierClic = nil, 0       -- icône en surbrillance, heure du clic
 local cadenasVue = nil
@@ -11691,6 +11806,495 @@ local ok, err = xpcall(function()
     elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
   end
 end, debug.traceback)
+gpu.setBackground(NOIR)
+gpu.setForeground(BLANC)
+gpu.setResolution(ancienL, ancienH)
+require("term").clear()
+if not ok then error(err, 0) end
+--@@FIN
+--@@FICHIER /usr/misterart/jeux_app.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Dossier « Jeux » : la bataille navale, seul contre l'ordinateur ou à deux sur deux PC.
+local component = require("component")
+local computer = require("computer")
+local event = require("event")
+local unicode = require("unicode")
+local L = require("misterart_lib")
+local N = require("misterart_navale")
+local icone = require("misterart_icones")
+local base = require("misterart_base")
+local gpu = component.gpu
+
+local NOIR, BLANC, GR, CLAIR, FONCE, NAVY = 0x000000, 0xFFFFFF, 0xC3C3C3, 0xD2D2D2, 0x787878, 0x000080
+local VERT, ORANGE, ROUGE, BLEU, JAUNE = 0x00B640, 0xFFB600, 0xCC3300, 0x3349FF, 0xFFF0A0
+local PORT, MARQUE = 4212, "NAV1"
+local GX, GY, DX, JY = 12, 10, 92, 10           -- places des grilles (en cases d'écran)
+local NIVEAUX = {"FACILE", "NORMAL", "DIFFICILE"}
+
+local running, sale, ecran = true, true, "dossier"
+local modem = component.isAvailable("modem") and component.modem or nil
+local function monNom() return unicode.sub(tostring(base.nom() or "Un PC"), 1, 24) end
+
+-- la partie en cours
+local P = nil
+local parties = {}                              -- parties ouvertes sur les autres PC : adresse -> {nom, t}
+local adversaire, nomAdv, demande, refus = nil, "", nil, nil
+local vuAdv, prochainPing, prochainAppel = 0, 0, 0
+local choisi, horizontal = 1, true
+local messages = {}
+
+local function envoyer(a, genre, ...)
+  if modem and a then pcall(modem.send, a, PORT, MARQUE, genre, ...) end
+end
+local function aller(e) ecran, sale = e, true end
+local function quitterPartie()
+  if adversaire then envoyer(adversaire, ecran == "attenteReponse" and "annule" or "quitte") end
+  adversaire, P, demande = nil, nil, nil
+end
+local function menu() quitterPartie() aller("menu") end
+
+local function dire(a, ca, b)
+  if P then P.msg, P.couleur, P.msg2, sale = a, ca or BLANC, b or P.msg2, true end
+end
+
+local function nouvellePartie(mode, niveau)
+  P = {mode=mode, niveau=niveau, moi=N.vide(), tirs={}, ennemis=5, tire=0, touche=0, flash={0, 0},
+       moiPret=false, luiPret=false, montour=false, fini=false, coulesAdv={}}
+  choisi, horizontal = 1, true
+  aller("placement")
+end
+
+local function commencer()
+  P.montour = P.mode == "solo" or P.hote
+  if P.mode == "solo" then P.ennemi, P.memoire = N.hasard(), N.memoire() end
+  aller("jeu")
+  dire(P.montour and "À toi de jouer : clique sur le radar ennemi." or nomAdv.." joue…", BLANC, "")
+end
+
+local function finir(gagne)
+  P.fini, P.gagne, P.finA = true, gagne, computer.uptime() + 1.8
+end
+
+local function annonceTir(cote, res, k, qui)
+  if res == "eau" then dire(qui.." : dans l'eau.", 0x66B6FF)
+  elseif res == "touche" then dire(qui.." : TOUCHÉ !", 0xFF6D40) P.flash[cote] = computer.uptime() + 1.8
+  else dire(qui.." : TOUCHÉ-COULÉ ! ("..N.FLOTTE[k].nom..")", 0xFF6D40) P.flash[cote] = computer.uptime() + 1.8 end
+end
+
+-- je tire sur la case i
+local function tirer(i)
+  if not P or P.fini or not P.montour or P.tirs[i] then return end
+  P.montour, P.tire = false, P.tire + 1
+  if P.mode == "solo" then
+    local res, k = N.tir(P.ennemi, i)
+    P.tirs[i] = res == "eau" and "eau" or "touche"
+    if res ~= "eau" then P.touche = P.touche + 1 end
+    P.ennemis = N.restants(P.ennemi)
+    annonceTir(2, res, k, "Toi")
+    if P.ennemis == 0 then finir(true) else P.ordiA = computer.uptime() + (res == "eau" and 1 or 2) end
+  else
+    P.tirs[i] = "?"
+    envoyer(adversaire, "tir", i)
+    dire("Tir envoyé…", BLANC)
+  end
+end
+
+local function tourOrdi()
+  P.ordiA = nil
+  local i = N.choisir(P.niveau, P.memoire)
+  local res, k = N.tir(P.moi, i)
+  N.noter(P.memoire, i, res, k, k and P.moi.bateaux[k].cases)
+  annonceTir(1, res, k, "L'ordinateur")
+  if N.restants(P.moi) == 0 then finir(false) else P.montour = true dire(P.msg, P.couleur, "À toi de jouer.") end
+end
+
+---------------------------------------------------------------- réseau (à deux)
+local function recevoir(_, _, de, port, _, marque, genre, a, b, c, d)
+  if port == PORT and marque == MARQUE and #messages < 40 then messages[#messages+1] = {de, genre, a, b, c, d} end
+end
+local function court(s) return unicode.sub((tostring(s or "Un PC"):gsub("%c", " ")), 1, 24) end
+local function traiter(m)
+  local de, genre, a, b, c, d = table.unpack(m)
+  if genre == "ouverte" then
+    parties[de] = {nom=court(a), t=computer.uptime()}
+    if ecran == "menu" then sale = true end
+    return
+  end
+  if genre == "demande" then
+    if ecran == "attente" and not demande then demande, nomAdv = de, court(a) aller("demande")
+    elseif de ~= demande and de ~= adversaire then envoyer(de, "refuse") end
+    return
+  end
+  if genre == "annule" and de == demande then demande = nil aller("attente") return end
+  if de ~= adversaire then return end
+  vuAdv = computer.uptime()
+  if genre == "accepte" and ecran == "attenteReponse" then nouvellePartie("duo") P.hote = false
+  elseif genre == "refuse" and ecran == "attenteReponse" then refus, adversaire = nomAdv, nil aller("refusee")
+  elseif genre == "quitte" and P then
+    local avant = P.fini
+    adversaire, P = nil, nil
+    refus = nomAdv
+    aller(avant and "menu" or "partie_perdue")
+  elseif not P then return
+  elseif genre == "pret" then
+    P.luiPret = true sale = true
+    if P.moiPret and ecran == "pret" then commencer() end
+  elseif genre == "tir" and ecran == "jeu" and not P.montour and not P.fini then
+    local i = tonumber(a)
+    if not i or i < 0 or i > 99 or i % 1 ~= 0 then return end
+    i = math.floor(i)
+    local res, k = N.tir(P.moi, i)
+    if not res then return end
+    local reste, liste = N.restants(P.moi), k and table.concat(P.moi.bateaux[k].cases, ",") or ""
+    envoyer(de, "resultat", i, res, k or 0, reste)
+    annonceTir(1, res, k, nomAdv)
+    if reste == 0 then finir(false) else P.montour = true dire(P.msg, P.couleur, "À toi de jouer.") end
+  elseif genre == "resultat" and ecran == "jeu" then
+    local i, res, k, reste = tonumber(a), b, tonumber(c), tonumber(d)
+    if not i or P.tirs[math.floor(i)] ~= "?" or not reste then return end
+    if res ~= "eau" and res ~= "touche" and res ~= "coule" then return end
+    if res == "coule" and not N.FLOTTE[k or 0] then return end
+    P.tirs[math.floor(i)] = res == "eau" and "eau" or "touche"
+    if res ~= "eau" then P.touche = P.touche + 1 end
+    P.ennemis = math.max(0, math.min(5, math.floor(reste)))
+    annonceTir(2, res, k, "Toi")
+    if P.ennemis == 0 then finir(true) else dire(P.msg, P.couleur, nomAdv.." joue…") end
+  elseif genre == "rejouer" then
+    if P.veutRejouer then local h = P.hote nouvellePartie("duo") P.hote = h
+    else P.luiRejoue = true sale = true end
+  end
+end
+
+---------------------------------------------------------------- dessin : les grilles radar
+-- Chaque grille fait 60 x 60 points : 10 cases de 6. L'image fixe est calculée une fois,
+-- puis seule l'aiguille est redessinée (sinon l'ordinateur rame).
+local TEINTES = {vert={0x33FF40, 0x006D00}, orange={0xFFB600, 0x996D00}, rouge={0xFF2400, 0x990000}, blanc={0xFFFFFF, 0x969696}}
+local radars = {}
+local angle, prochainTop = 0, 0
+
+local function preparer(cote, x, y, teinte, flotte, tirs, sansAiguille)
+  local vif, sombre = TEINTES[teinte][1], TEINTES[teinte][2]
+  local fond, dessus = {}, {}
+  for py=0,59 do
+    for px=0,59 do
+      local dx, dy = px - 29.5, py - 29.5
+      local r = math.sqrt(dx*dx + dy*dy)
+      local c = NOIR
+      if px % 6 == 0 or py % 6 == 0 then c = 0x2D2D2D end
+      if math.abs(r - 29) < 0.5 or math.abs(r - 19.5) < 0.5 or math.abs(r - 10) < 0.5
+          or ((px == 30 or py == 30) and r < 29) then c = sombre end
+      fond[py*60 + px] = c
+    end
+  end
+  local function point(px, py, c) fond[py*60 + px], dessus[py*60 + px] = c, true end
+  if flotte then
+    for _,b in pairs(flotte.bateaux) do
+      local a, z = b.cases[1], b.cases[#b.cases]
+      for py = (a//10)*6 + 1, (z//10)*6 + 5 do
+        for px = (a % 10)*6 + 1, (z % 10)*6 + 5 do point(px, py, 0x878787) end
+      end
+    end
+  end
+  for i,res in pairs(tirs or {}) do
+    local c = res == "eau" and 0x3392FF or res == "touche" and 0xFF2400 or JAUNE
+    local cx, cy = (i % 10)*6, (i//10)*6
+    for k=1,5 do point(cx+k, cy+k, c) point(cx+6-k, cy+k, c) end
+  end
+  radars[cote] = {x=x, y=y, fond=fond, dessus=dessus, vif=vif, aiguille={}, teinte=teinte, fixe=sansAiguille}
+  for py=0,59 do for px=0,59 do L.pix(x + px, y*2 + py, fond[py*60 + px]) end end
+end
+
+local function aiguille(r)
+  for _,p in ipairs(r.aiguille) do L.pix(r.x + p % 60, r.y*2 + p // 60, r.fond[p]) end
+  r.aiguille = {}
+  if r.fixe then return end
+  local c, s = math.cos(math.rad(angle)), math.sin(math.rad(angle))
+  for d=0,29 do
+    local px, py = math.floor(29.5 + d*c + 0.5), math.floor(29.5 + d*s + 0.5)
+    local p = py*60 + px
+    if not r.dessus[p] then L.pix(r.x + px, r.y*2 + py, r.vif) r.aiguille[#r.aiguille+1] = p end
+  end
+end
+
+local function teinte(cote, restants)
+  local normale = restants <= 1 and "rouge" or restants == 2 and "orange" or "vert"
+  local reste = P.flash[cote] - computer.uptime()
+  if reste > 0 and math.floor(reste/0.3) % 2 == 1 then return normale == "rouge" and "blanc" or "rouge" end
+  return normale
+end
+
+local function reperes(x, y)
+  for k=0,9 do
+    L.text(x + k*6 + 2, y - 1, ("ABCDEFGHIJ"):sub(k+1, k+1), NOIR, GR)
+    L.text(x - 3, y + k*3 + 1, string.format("%2d", k+1), NOIR, GR)
+  end
+end
+
+---------------------------------------------------------------- dessin : les écrans
+local function barre(titre, retour, action)
+  L.fill(0, 0, 160, 50, GR)
+  L.fill(0, 0, 160, 3, NAVY)
+  L.text(3, 1, titre, BLANC, NAVY)
+  if retour then L.button(108, 0, 22, 3, retour, CLAIR, NOIR, action) end
+end
+local function bouton(x, y, w, label, c, fg, action)
+  L.button(x, y, w, 5, label, c, fg, action)
+  for xx=x,x+w-1 do L.cell(xx, y+4, "▁", 0x404040, c) end
+end
+local function fenetre(titre)
+  L.fill(30, 8, 100, 34, GR)
+  for xx=30,129 do L.cell(xx, 41, "▁", FONCE, GR) end
+  for yy=8,41 do L.cell(30, yy, "▏", BLANC, GR) L.cell(129, yy, "▕", FONCE, GR) end
+  L.fill(31, 8, 98, 2, NAVY)
+  L.text(34, 8, titre, BLANC, NAVY)
+end
+local sable = 0
+local function sablier()
+  L.fill(72, 12, 16, 12, GR)
+  L.rect(73, 24, 14, 2, 0x404040) L.rect(73, 46, 14, 2, 0x404040)
+  for k=0,9 do
+    local w = 12 - k
+    local haut = k >= sable // 2 and ORANGE or BLANC
+    local bas = k < sable // 2 and ORANGE or BLANC
+    L.rect(80 - w//2 - 1, 26 + k, w + 2, 1, haut)
+    L.rect(80 - w//2 - 1, 45 - k, w + 2, 1, bas)
+  end
+  if sable < 19 then L.rect(79, 36, 2, 9, ORANGE) end
+end
+
+local PAGES = {}
+PAGES.dossier = function()
+  L.fill(0, 0, 160, 50, 0x006D80)
+  L.fill(30, 8, 100, 32, GR)
+  L.fill(31, 8, 98, 2, NAVY)
+  L.text(34, 8, "Jeux", BLANC, NAVY)
+  L.fill(33, 11, 94, 27, BLANC)
+  icone.petite("navale", 40, 13, BLANC)
+  L.ctext(34, 24, 20, "Bataille navale", NOIR, BLANC)
+  L.zone(36, 12, 22, 11, function() aller("menu") end)
+  L.ctext(30, 100, 36, "Clique sur un jeu pour l'ouvrir.", FONCE, BLANC)
+end
+
+PAGES.menu = function()
+  barre("Bataille navale", "◄ Jeux", function() aller("dossier") end)
+  L.ctext(0, 160, 7, L.spaced("BATAILLE NAVALE"), NAVY, GR)
+  L.ctext(10, 60, 12, "Seul, contre l'ordinateur", NOIR, GR)
+  for i,c in ipairs({VERT, ORANGE, ROUGE}) do
+    bouton(18, 8 + i*7, 44, NIVEAUX[i], c, BLANC, function() nomAdv = "L'ordinateur" nouvellePartie("solo", i) end)
+  end
+  L.ctext(90, 60, 12, "À deux, chacun son PC", NOIR, GR)
+  if not modem then L.ctext(90, 60, 20, "Il faut une carte réseau sans fil.", ROUGE, GR) return end
+  bouton(98, 15, 44, "CRÉER UNE PARTIE", BLEU, BLANC, function() adversaire, demande = nil, nil prochainAppel = 0 aller("attente") end)
+  L.ctext(90, 60, 22, "Rejoindre (parties trouvées) :", NOIR, GR)
+  L.fill(98, 24, 44, 16, BLANC)
+  local liste = {}
+  for a,p in pairs(parties) do liste[#liste+1] = {a=a, nom=p.nom} end
+  table.sort(liste, function(x, y) return x.nom < y.nom end)
+  for i=1,math.min(4, #liste) do
+    local p = liste[i]
+    L.button(100, 21 + i*4, 40, 3, "● "..p.nom.."  —  REJOINDRE", CLAIR, NOIR, function()
+      adversaire, nomAdv, vuAdv = p.a, p.nom, computer.uptime()
+      envoyer(adversaire, "demande", monNom())
+      aller("attenteReponse")
+    end)
+  end
+  if #liste == 0 then L.ctext(98, 44, 31, "Aucune pour le moment…", FONCE, BLANC) end
+end
+
+PAGES.attente = function()
+  barre("Bataille navale")
+  fenetre("En attente")
+  sablier()
+  L.ctext(30, 100, 27, "En attente d'un adversaire…", NAVY, GR)
+  L.ctext(30, 100, 30, "Ta partie est visible sur les autres PC.", NOIR, GR)
+  bouton(66, 34, 28, "ANNULER", CLAIR, NOIR, menu)
+end
+PAGES.attenteReponse = function()
+  barre("Bataille navale")
+  fenetre("En attente")
+  sablier()
+  L.ctext(30, 100, 27, "Demande envoyée à "..nomAdv, NAVY, GR)
+  L.ctext(30, 100, 30, "En attente de sa réponse…", NOIR, GR)
+  bouton(66, 34, 28, "ANNULER", CLAIR, NOIR, menu)
+end
+PAGES.demande = function()
+  barre("Bataille navale")
+  fenetre("Demande de partie")
+  L.ctext(30, 100, 17, nomAdv, NAVY, GR)
+  L.ctext(30, 100, 20, "souhaite rejoindre la partie", NOIR, GR)
+  bouton(42, 30, 32, "ACCEPTER", VERT, BLANC, function()
+    adversaire, demande, vuAdv = demande, nil, computer.uptime()
+    envoyer(adversaire, "accepte")
+    nouvellePartie("duo") P.hote = true
+  end)
+  bouton(86, 30, 32, "REFUSER", ROUGE, BLANC, function()
+    envoyer(demande, "refuse") demande = nil aller("attente")
+  end)
+end
+local function information(titre, ligne, ligne2)
+  barre("Bataille navale")
+  fenetre(titre)
+  L.ctext(30, 100, 17, ligne, ROUGE, GR)
+  L.ctext(30, 100, 20, ligne2, NOIR, GR)
+  bouton(62, 30, 36, "RETOUR AU MENU", CLAIR, NOIR, menu)
+end
+PAGES.refusee = function() information("Partie refusée", (refus or "L'autre PC").." a refusé la partie.", "Tu peux en rejoindre une autre ou en créer une.") end
+PAGES.partie_perdue = function() information("Partie interrompue", (refus or "L'autre joueur").." a quitté la partie.", "Son PC est peut-être éteint ou trop loin.") end
+
+PAGES.placement = function()
+  barre("Bataille navale — Place tes bateaux", "MENU", menu)
+  reperes(GX, GY)
+  preparer(1, GX, GY, "vert", P.moi, nil, true)
+  L.zone(GX, GY, 60, 30, function() end)
+  L.ctext(GX, 60, 42, "Choisis un bateau, puis clique sur sa première case.", NOIR, GR)
+  L.ctext(GX, 60, 44, "Clique sur un bateau posé pour le reprendre.", FONCE, GR)
+  for k,b in ipairs(N.FLOTTE) do
+    local y = 5 + k*4
+    local c = k == choisi and JAUNE or BLANC
+    L.fill(84, y, 64, 3, c)
+    L.text(87, y+1, b.nom, NOIR, c)
+    if P.moi.bateaux[k] then L.text(110, y+1, "✓", 0x009240, c) end
+    for i=0,b.n-1 do L.fill(116 + i*5, y+1, 4, 1, FONCE) end
+    L.zone(84, y, 64, 3, function() N.retirer(P.moi, k) choisi = k sale = true end)
+  end
+  bouton(84, 30, 31, "TOURNER "..(horizontal and "↔" or "↕"), CLAIR, NOIR, function() horizontal = not horizontal sale = true end)
+  bouton(117, 30, 31, "AU HASARD", CLAIR, NOIR, function()
+    P.moi, choisi = N.hasard(), nil sale = true
+  end)
+  if N.complete(P.moi) then
+    bouton(84, 37, 64, "PRÊT !", VERT, BLANC, function()
+      P.moiPret = true
+      if P.mode == "solo" then commencer()
+      else
+        envoyer(adversaire, "pret")
+        if P.luiPret then commencer() else aller("pret") end
+      end
+    end)
+  end
+end
+PAGES.pret = function()
+  barre("Bataille navale", "MENU", menu)
+  fenetre("En attente")
+  sablier()
+  L.ctext(30, 100, 27, nomAdv.." place ses bateaux…", NAVY, GR)
+  L.ctext(30, 100, 30, "La partie commence dès qu'il est prêt.", NOIR, GR)
+end
+
+local function grilles()
+  local miens = N.restants(P.moi)
+  local t1, t2 = teinte(1, miens), teinte(2, P.ennemis)
+  if not radars[1] or radars[1].teinte ~= t1 or sale then preparer(1, GX, JY, t1, P.moi, P.moi.recus) end
+  if not radars[2] or radars[2].teinte ~= t2 or sale then preparer(2, DX, JY, t2, nil, P.tirs) end
+  aiguille(radars[1]) aiguille(radars[2])
+end
+PAGES.jeu = function()
+  barre("Bataille navale — "..(P.mode == "solo" and "Contre l'ordinateur ("..NIVEAUX[P.niveau]..")" or "Contre "..nomAdv), "MENU", menu)
+  local miens = N.restants(P.moi)
+  local function s(n) return n.." bateau"..(n > 1 and "x" or "") end
+  L.ctext(GX, 60, 5, "TA FLOTTE  —  "..s(miens), NAVY, GR)
+  L.ctext(DX, 60, 5, "FLOTTE ENNEMIE  —  "..s(P.ennemis), NAVY, GR)
+  reperes(GX, JY) reperes(DX, JY)
+  L.fill(9, 42, 143, 5, NOIR)
+  L.ctext(9, 143, 43, P.msg or "", P.couleur, NOIR)
+  L.ctext(9, 143, 45, P.msg2 or "", BLANC, NOIR)
+  L.zone(DX, JY, 60, 30, function() end)
+end
+PAGES.fin = function()
+  barre("Bataille navale")
+  fenetre("Fin de la partie")
+  L.ctext(30, 100, 14, P.gagne and L.spaced("VICTOIRE !") or L.spaced("DÉFAITE…"), P.gagne and 0x009240 or ROUGE, GR)
+  L.ctext(30, 100, 18, P.tire.." tirs  •  "..P.touche.." touchés", NOIR, GR)
+  L.ctext(30, 100, 21, P.gagne and "Toute la flotte ennemie est au fond de l'eau." or "Toute ta flotte est au fond de l'eau.", NOIR, GR)
+  if P.mode == "duo" and P.luiRejoue then L.ctext(30, 100, 25, nomAdv.." veut rejouer !", NAVY, GR) end
+  if P.veutRejouer then L.ctext(30, 100, 25, "En attente de "..nomAdv.."…", NAVY, GR) end
+  bouton(42, 30, 32, "REJOUER", VERT, BLANC, function()
+    if P.mode == "solo" then nouvellePartie("solo", P.niveau) return end
+    P.veutRejouer = true
+    envoyer(adversaire, "rejouer")
+    if P.luiRejoue then local h = P.hote nouvellePartie("duo") P.hote = h end
+    sale = true
+  end)
+  bouton(86, 30, 32, "MENU", CLAIR, NOIR, menu)
+end
+
+local function dessiner()
+  if sale then
+    L.clear()
+    radars = {}
+    PAGES[ecran]()
+    L.ctext(0, 160, 49, "Créé et développé par LeMisterart assisté par IA Claude", FONCE, ecran == "dossier" and 0x006D80 or GR)
+  end
+  if ecran == "jeu" then grilles() end
+  sale = false
+  L.flush()
+end
+
+-- un clic dans une grille donne la case ; le reste passe par les boutons
+local function clic(x, y)
+  local cx, cy = x - 1, y - 1
+  if ecran == "placement" and cx >= GX and cx < GX+60 and cy >= GY and cy < GY+30 then
+    local a, b = (cx - GX)//6, (cy - GY)//3
+    local deja = P.moi.case[b*10 + a]
+    if deja then N.retirer(P.moi, deja) choisi = deja
+    elseif choisi and N.poser(P.moi, choisi, a, b, horizontal) then
+      choisi = nil
+      for k=1,#N.FLOTTE do if not P.moi.bateaux[k] then choisi = k break end end
+    end
+    sale = true
+  elseif ecran == "jeu" and cx >= DX and cx < DX+60 and cy >= JY and cy < JY+30 then
+    tirer(((cy - JY)//3)*10 + (cx - DX)//6)
+    sale = true
+  else L.click(x, y) end
+end
+
+-- ce qui se passe avec le temps : aiguille, sablier, appels réseau, tour de l'ordinateur
+local function temps()
+  local t = computer.uptime()
+  if t >= prochainTop then
+    prochainTop = t + 0.25
+    angle = (angle + 18) % 360
+    if ecran == "attente" or ecran == "attenteReponse" or ecran == "pret" then sable = (sable + 1) % 20 sale = true end
+  end
+  if (ecran == "attente") and t >= prochainAppel and modem then
+    prochainAppel = t + 1.5
+    pcall(modem.broadcast, PORT, MARQUE, "ouverte", monNom())
+  end
+  for a,p in pairs(parties) do if t - p.t > 5 then parties[a] = nil if ecran == "menu" then sale = true end end end
+  if adversaire and t >= prochainPing then prochainPing = t + 3 envoyer(adversaire, "ping") end
+  if adversaire and t - vuAdv > 30 then
+    refus, adversaire, P = nomAdv, nil, nil
+    aller("partie_perdue")
+  end
+  if P and P.ordiA and t >= P.ordiA then tourOrdi() sale = true end
+  if P and P.finA and t >= P.finA and ecran == "jeu" then P.finA = nil aller("fin") end
+end
+
+if gpu.maxResolution() < 160 then
+  io.stderr:write("Il faut une carte graphique et un écran de niveau 3.\n")
+  return
+end
+math.randomseed(math.floor((computer.uptime()*1000 + os.time()) % 2147483647))
+local ancienL, ancienH = gpu.getResolution()
+gpu.setResolution(160, 50)
+L.invalidate()
+if modem then
+  modem.open(PORT)
+  if modem.isWireless() then modem.setStrength(400) end
+  event.listen("modem_message", recevoir)
+end
+
+local ok, err = xpcall(function()
+  while running do
+    while #messages > 0 do traiter(table.remove(messages, 1)) end
+    temps()
+    dessiner()
+    local e = L.pull((ecran == "jeu" or ecran == "attente" or ecran == "attenteReponse" or ecran == "pret") and 0.25 or 0.5)
+    if e[1] == "touch" then clic(e[3], e[4])
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
+  end
+end, debug.traceback)
+quitterPartie()
+if modem then event.ignore("modem_message", recevoir) pcall(modem.close, PORT) end
 gpu.setBackground(NOIR)
 gpu.setForeground(BLANC)
 gpu.setResolution(ancienL, ancienH)
