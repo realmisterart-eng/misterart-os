@@ -18,7 +18,7 @@ end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
 for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 536319 - dejaLa) + 30*1024
+local besoin = math.max(0, 540750 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -274,7 +274,7 @@ local CHEMIN = "/etc/misterart.cfg"
 local S = {}
 S.defaut = function()
   return {base="MA BASE", taille=2, jeu=true, reel=true, batterie=true, decalage=1, fond=1, barre=2, cadre=1,
-    pc="", seuil=10, veille=5, anim="E", son=true, bip=true, detecteur=true, installees={}, faces={eclairage=2, arc=5, alerte=1, compresseur=4}}
+    pc="", seuil=10, veille=5, anim="E", son=true, bip=true, avant=3, detecteur=true, installees={}, faces={eclairage=2, arc=5, alerte=1, compresseur=4}}
 end
 function S.lire()
   local cfg = S.defaut()
@@ -6309,7 +6309,62 @@ local function bureau()
   end
 end
 
-local FACES = {[-1]="Toutes", [0]="Dessous", "Dessus", "Arrière", "Avant", "Droite", "Gauche"}
+-- « Fils redstone » : côtés du bloc Redstone E/S (0 dessous, 1 dessus, 2 nord, 3 sud, 4 ouest, 5 est)
+-- nommés d'après l'avant choisi par le joueur (gauche et droite : les siennes, face à l'avant)
+local E = {}
+E.cotes = {[2]={3,5,4}, [3]={2,4,5}, [4]={5,2,3}, [5]={4,3,2}}     -- avant -> arrière, gauche, droite
+function E.noms(avant)
+  if not E.cotes[avant] then avant = 3 end
+  local c = E.cotes[avant]
+  local n = {[-1]="Toutes", [0]="Dessous", [1]="Dessus", [avant]="Avant"}
+  n[c[1]], n[c[2]], n[c[3]] = "Arrière", "Gauche", "Droite"
+  return n
+end
+function E.bloc() return component.isAvailable("redstone") and component.redstone or nil end
+function E.remettre()                       -- rend aux côtés leur signal d'avant le test
+  local rs, t = E.bloc(), E.test
+  if not rs or not t then return end
+  for f=0,5 do
+    pcall(rs.setOutput, f, t.garde[f].v or 0)
+    if t.garde[f].b then pcall(rs.setBundledOutput, f, t.garde[f].b) end
+  end
+end
+function E.stop() E.remettre() E.test = nil end
+function E.allumer()
+  local rs, t = E.bloc(), E.test
+  if not rs then E.test = nil return end
+  E.remettre()
+  local tous = {}
+  for c=0,15 do tous[c] = 255 end           -- simple fil ou câble groupé : tout s'allume
+  local face = t.faces[t.i]
+  for f=0,5 do
+    if f == face or face == -1 then pcall(rs.setOutput, f, 15) pcall(rs.setBundledOutput, f, tous) end
+  end
+  t.fin = computer.uptime() + 5
+end
+function E.lancer(genre, faces, cle)
+  E.stop()
+  local rs = E.bloc()
+  if not rs then return false end
+  local garde = {}
+  for f=0,5 do
+    local okv, v = pcall(rs.getOutput, f)
+    local okb, b = pcall(rs.getBundledOutput, f)
+    garde[f] = {v=okv and v or 0, b=okb and type(b) == "table" and b or nil}
+  end
+  E.test = {genre=genre, faces=faces, i=1, cle=cle, garde=garde}
+  E.allumer()
+  return true
+end
+function E.suivant()
+  local t = E.test
+  if not t then return end
+  t.i = t.i + 1
+  if t.i > #t.faces then
+    if t.genre == "avant" then t.i = 1 else E.stop() return end
+  end
+  E.allumer()
+end
 ---------------------------------------------------------------- paramètres (façon vieux Windows)
 local GR, GC, NV, NOIR, BL, GS, FB = 0xC3C3C3, 0xE1E1E1, 0x000080, 0x000000, 0xFFFFFF, 0x787878, 0xF0F0F0
 local GG = 0xD2D2D2
@@ -6561,13 +6616,56 @@ PAGES[4] = function()      -- système
   btn(66, 36, 48, 3, "▣ Propriétés", function() props = true end)
 end
 PAGES[5] = function()      -- fils redstone
-  txt(24, 13, "De quel côté de l'ordinateur part chaque fil ?")
-  local faces = {}
-  for i=0,5 do faces[#faces+1] = {i, FACES[i]} end
+  txt(24, 13, "De quel côté du bloc Redstone E/S part chaque fil ?")
+  local noms, faces = E.noms(edit.avant), {}
+  for i=0,5 do faces[#faces+1] = {i, noms[i]} end
+  local function tester(genre, liste, cle)
+    if not E.lancer(genre, liste, cle) then info = "Aucun bloc Redstone E/S relié à cet ordinateur" end
+  end
   for i,v in ipairs({{"Éclairage", "eclairage"}, {"Lampes arc", "arc"}, {"Alerte porte", "alerte"}}) do
     local y = 11 + i*6
     txt(24, y+1, v[1].." :")
-    choix(66, y, 48, faces, edit.faces[v[2]], function(f) edit.faces[v[2]] = f end)
+    choix(66, y, 40, faces, edit.faces[v[2]], function(f) edit.faces[v[2]] = f end)
+    local t = E.test
+    if t and t.cle == v[2] then
+      btn(112, y, 22, 3, "● Allumé "..math.max(0, math.ceil(t.fin - computer.uptime())).." s", E.stop, 0xFFF0A0, NOIR)
+    else
+      btn(112, y, 22, 3, "▶ Tester", function() tester("fil", {edit.faces[v[2]]}, v[2]) end)
+    end
+  end
+  btn(24, 35, 44, 3, "◎ Trouver l'avant", function() tester("avant", {3, 2, 4, 5}) end, 0xFFF0A0, NOIR)
+  btn(74, 35, 44, 3, "▶ Tester les 6 côtés", function() tester("tour", {0, 1, 3, 2, 4, 5}) end)
+end
+
+function E.fenetre()                        -- par-dessus la page pendant les deux tests guidés
+  local t = E.test
+  if not t or t.genre == "fil" then return end
+  L.zone(0, 0, 160, 50, function() end)
+  L.fill(45, 17, 74, 24, 0x4B4B4B) L.fill(44, 16, 74, 24, GR) L.fill(45, 16, 72, 2, NV)
+  if t.genre == "tour" then
+    L.text(47, 16, "Test des 6 côtés", BL, NV)
+    L.ctext(44, 74, 21, "Côté allumé en ce moment :", NOIR, GR)
+    local nom = unicode.upper(E.noms(edit.avant)[t.faces[t.i]]):gsub("[%z\1-\127\194-\244][\128-\191]*", "%0 ")
+    L.ctext(44, 74, 24, (nom:gsub(" $", "")), 0xD20000, GR)
+    L.ctext(44, 74, 27, t.i.." sur 6  ·  encore "..math.max(0, math.ceil(t.fin - computer.uptime())).." secondes", 0x4B4B4B, GR)
+    L.ctext(44, 74, 30, "Regarde quel fil ou quelle machine réagit.", NOIR, GR)
+    btn(69, 34, 24, 3, "Arrêter", E.stop)
+  else
+    L.text(47, 16, "Trouver l'avant", BL, NV)
+    L.ctext(44, 74, 21, "Pose une lampe de redstone contre l'AVANT du bloc.", NOIR, GR)
+    L.ctext(44, 74, 24, "La lampe est-elle allumée ?", NOIR, GR)
+    L.ctext(44, 74, 27, "Essai "..t.i.." sur 4", 0x4B4B4B, GR)
+    btn(47, 32, 28, 3, "Elle est allumée !", function()
+      local avant = t.faces[t.i]
+      E.stop()
+      edit.avant = avant
+      local c = S.lire()
+      c.avant, cfg.avant = avant, avant
+      S.ecrire(c)
+      info = "Avant trouvé. Tu peux retirer la lampe."
+    end, 0xFFF0A0, NOIR)
+    btn(77, 32, 24, 3, "Non, suivant", E.suivant)
+    btn(103, 32, 12, 3, "Annuler", E.stop)
   end
 end
 
@@ -6619,7 +6717,7 @@ local function parametres()
   else
     PAGES[dossier]()
     btn(12, 43, 26, 3, "Par défaut", function()
-      local d = S.defaut() d.base, d.installees = edit.base, edit.installees edit = d
+      local d = S.defaut() d.base, d.installees, d.avant = edit.base, edit.installees, edit.avant edit = d
       saisieMin, info = nil, "Valeurs par défaut : cliquez sur OK"
     end)
     btn(96, 43, 24, 3, "OK", function()
@@ -6653,6 +6751,7 @@ local function parametres()
       end
     end
   end
+  E.fenetre()
   if props then
     L.clear()
     L.fill(39, 14, 82, 21, GR) L.fill(39, 14, 82, 3, titre) txt(42, 15, "Propriétés", BL, titre)
@@ -6797,6 +6896,10 @@ local function main()
     -- cadenas des Paramètres (dessiné par le module de sécurité) ; aucun sur le bureau
     local ou = vue == "parametres" and "p" or "b"
     if ou ~= cadenasVue then cadenasVue = ou securite.placer(ou == "p" and {x=126, y=2} or nil) end
+    if E.test then                           -- un test de côtés est en cours
+      if vue ~= "parametres" or dossier ~= 5 then E.stop()
+      elseif E.test.genre ~= "avant" and computer.uptime() >= E.test.fin then E.suivant() end
+    end
     if vue == "parametres" then parametres() else bureau() end
     L.flush()
     local e = L.pull(1)
@@ -6814,6 +6917,7 @@ local function main()
 end
 
 local ok, err = xpcall(main, debug.traceback)
+E.stop()
 securite.desinstaller()
 pcall(base.arreter)
 pcall(reseau.arreter)
