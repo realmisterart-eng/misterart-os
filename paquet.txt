@@ -4312,6 +4312,30 @@ local function etatLabo()
   return t
 end
 
+---------------------------------------------------------------- base de lancement (SpaceM)
+local function etatFusee()
+  local M = require("misterart_spacem")
+  local c, r, reste = M.chargeur(), M.raffinerie(), M.reste()
+  local function pct(v) return v and v.pct end
+  return {etat=reste and "Sas ouvert" or "Sas fermé", niveau="ok", actions={},
+    fusee={reste=reste, duree=M.duree(), redstone=M.redstone(),
+      chargeur=c and {marche=c.marche, plein=c.plein, pct=pct(c.cuve)},
+      raffinerie=r and {marche=r.marche, petrole=pct(r.petrole), carburant=pct(r.carburant)}}}
+end
+local function commanderFusee(action)
+  local M = require("misterart_spacem")
+  M.demarrer()                          -- sans cela, la porte ne se refermerait pas
+  if type(action) ~= "string" then return end
+  local qui, sens = action:match("^(%a+):(%w+)$")
+  if action == "ouvrir" then M.ouvrir()
+  elseif action == "fermer" then M.fermer()
+  elseif qui == "temps" and tonumber(sens) then M.enregistrer(tonumber(sens))
+  elseif sens == "on" or sens == "off" then
+    if qui == "carburant" then M.commander("fuel_loader", sens == "on")
+    elseif qui == "raffinerie" then M.commander("refinery", sens == "on") end
+  end
+end
+
 ---------------------------------------------------------------- envoi et réception
 local MACHINES = {
   reacteur = {composant="br_reactor", etat=etatReacteur,
@@ -4324,6 +4348,8 @@ local MACHINES = {
   -- seul l'ordinateur qui LIT le hub (Carte de débogueur) l'annonce au central
   hub = {etat=etatHub, commander=commanderHub,
     presente=function() return component.isAvailable("zpmhub") and component.isAvailable("debug") and require("misterart_e2pz").trouve() end},
+  fusee = {etat=etatFusee, commander=commanderFusee,
+    presente=function() return require("misterart_reglages").lire().installees.spacem == true end},
 }
 
 local function presente(m)
@@ -10561,7 +10587,7 @@ end
 
 -- on ne garde que ce qui est attendu : un message mal formé ne doit rien casser
 local function recevoir(e)
-  if (e[4] ~= PORT_ETAT and e[4] ~= PORT) or e[6] ~= MARQUE or e[7] ~= "etat" or not parId[e[8]] or type(e[9]) ~= "string" then return end
+  if (e[4] ~= PORT_ETAT and e[4] ~= PORT) or e[6] ~= MARQUE or e[7] ~= "etat" or not (parId[e[8]] or e[8] == "fusee") or type(e[9]) ~= "string" then return end
   local ok, t = pcall(serialization.unserialize, e[9])
   if not ok or type(t) ~= "table" then return end
   local d = {adresse=e[3], t=computer.uptime(), etat=texte(t.etat, 24) or "Connecté",
@@ -10616,6 +10642,15 @@ local function recevoir(e)
     end
     if d.info and d.info == texte(l.graine, 40) then d.info = o.graine end   -- nom en français
     d.labo = o
+  end
+  if e[8] == "fusee" and type(t.fusee) == "table" then
+    local v = t.fusee
+    local function n(x, max) return type(x) == "number" and x == x and math.max(0, math.min(max, math.floor(x))) or nil end
+    d.fusee = {duree=n(v.duree, 3599) or 90, redstone=v.redstone == true,
+      fin=n(v.reste, 3599) and computer.uptime() + n(v.reste, 3599)}
+    local c, r = v.chargeur, v.raffinerie
+    if type(c) == "table" then d.fusee.chargeur = {marche=c.marche == true, plein=c.plein == true, pct=n(c.pct, 100)} end
+    if type(r) == "table" then d.fusee.raffinerie = {marche=r.marche == true, petrole=n(r.petrole, 100), carburant=n(r.carburant, 100)} end
   end
   d.pct = type(t.pct) == "number" and t.pct or nil
   recu[e[8]] = d
@@ -10694,9 +10729,76 @@ local function tableau()
   end
 end
 
+---------------------------------------------------------------- base de lancement (la fusée à distance)
+local temps = nil                            -- temps en cours de réglage : {m, s}
+local function pageFusee()
+  local _, _, d = etat("fusee")
+  local v = d and d.fusee
+  L.fill(0, 0, 160, 3, NAVY)
+  L.text(3, 0, "Centre de contrôle — Base de lancement", BLANC, NAVY)
+  relief(137, 5, 17, 3, GR, "◄ Retour", function() vue, note, temps = "tableau", nil, nil end)
+  if not v then
+    L.ctext(0, 160, 22, "PC de la FUSÉE : pas de réponse", COULEURS.alerte, GR)
+    L.ctext(0, 160, 25, "Allume-le, avec Misterart OS à jour et SpaceM installé.", NOIR, GR)
+    return
+  end
+  local NUIT, VERT, ROUGE = 0x0F1840, 0x00B640, 0xCC3300
+  local function voyant(x, y, on, t) L.text(x, y, "●", on and VERT or ROUGE, BLANC) L.text(x+2, y, t, NOIR, BLANC) end
+  local function envoyer(a, nom) ordre("fusee", {nom, a}) end
+  local function carte(x, titre)
+    L.fill(x, 9, 48, 36, BLANC) L.fill(x, 9, 48, 3, NUIT) L.ctext(x, 48, 10, titre, BLANC, NUIT)
+  end
+  local function barre(x, y, pct, couleur, nom)
+    L.fill(x, y, 42, 2, 0x1E1E2D)
+    if pct then L.fill(x, y, math.floor(42*pct/100 + 0.5), 2, couleur) end
+    L.ctext(x, 42, y+3, nom.." "..(pct and (pct.." %") or "-- %"), NOIR, BLANC)
+  end
+  local function marcheArret(x, qui, marche, nom)
+    L.button(x, 39, 20, 5, marche and "✓ MARCHE" or "MARCHE", VERT, BLANC, function() envoyer(qui..":on", nom.." : marche") end)
+    L.button(x+22, 39, 20, 5, marche and "ARRÊT" or "✓ ARRÊT", ROUGE, BLANC, function() envoyer(qui..":off", nom.." : arrêt") end)
+  end
+  local c, r = v.chargeur, v.raffinerie
+  carte(4, "Chargeur de carburant")
+  if c then
+    voyant(7, 14, c.marche, c.marche and "EN MARCHE" or "À L'ARRÊT")
+    L.text(7, 16, "Plein de la fusée : "..(c.plein and "en cours" or "non"), NOIR, BLANC)
+    barre(7, 20, c.pct, 0xFFB600, "Réserve")
+    marcheArret(7, "carburant", c.marche, "Chargeur")
+  else voyant(7, 14, false, "NON DÉTECTÉ") end
+  carte(56, "Raffinerie")
+  if r then
+    voyant(59, 14, r.marche, r.marche and "EN MARCHE" or "À L'ARRÊT")
+    barre(59, 20, r.petrole, 0x996D40, "Pétrole")
+    barre(59, 27, r.carburant, 0xFFB600, "Carburant")
+    marcheArret(59, "raffinerie", r.marche, "Raffinerie")
+  else voyant(59, 14, false, "NON DÉTECTÉE") end
+  carte(108, "Porte du sas")
+  local reste = v.fin and math.ceil(v.fin - computer.uptime())
+  if reste and reste <= 0 then reste = nil end
+  voyant(111, 14, reste ~= nil, reste and "OUVERTE" or (v.redstone and "FERMÉE" or "REDSTONE ABSENTE"))
+  local montre = reste or v.duree
+  L.fill(111, 16, 42, 7, NUIT)
+  L.ctext(111, 42, 18, reste and "Fermeture dans" or "Temps d'ouverture", BLANC, NUIT)
+  L.ctext(111, 42, 20, string.format("%02d : %02d", montre//60, montre % 60), 0xFFB600, NUIT)
+  temps = temps or {m=v.duree//60, s=v.duree % 60}
+  for _,k in ipairs({{111, "MINUTES", "m"}, {133, "SECONDES", "s"}}) do
+    local x, cle = k[1], k[3]
+    L.ctext(x, 20, 25, k[2], NOIR, BLANC)
+    L.button(x, 27, 5, 3, "-", CLAIR, NOIR, function() temps[cle] = (temps[cle] - 1) % 60 end)
+    L.button(x+6, 27, 8, 3, string.format("%02d", temps[cle]), NUIT, 0xFFB600)
+    L.button(x+15, 27, 5, 3, "+", CLAIR, NOIR, function() temps[cle] = (temps[cle] + 1) % 60 end)
+  end
+  L.button(111, 32, 42, 3, "VALIDER", 0x3349FF, BLANC, function()
+    local s = math.max(1, temps.m*60 + temps.s)
+    envoyer("temps:"..s, "temps d'ouverture")
+  end)
+  L.button(111, 39, 20, 5, "OUVRIR", VERT, BLANC, function() envoyer("ouvrir", "ouvrir le sas") end)
+  L.button(133, 39, 20, 5, "FERMER", ROUGE, BLANC, function() envoyer("fermer", "fermer le sas") end)
+end
+
 ---------------------------------------------------------------- liste des ordinateurs
 local NOMS_M = {porte="Porte", reacteur="Réacteur", compresseur="Compresseur", eclairage="Éclairage",
-  arc="Lampes arc", labo="Laboratoire", hub="Hub d'E2PZ"}
+  arc="Lampes arc", labo="Laboratoire", hub="Hub d'E2PZ", fusee="Fusée"}
 local aOublier = nil                         -- ordinateur en attente de confirmation
 local function fenetreOubli()
   if not aOublier then return end
@@ -10978,6 +11080,7 @@ local function lancerMaj()
       maj.lignes[#maj.lignes+1] = {id=m.id, nom=m.nom, statut="attente", t=computer.uptime()}
     end
   end
+  if recu.fusee then maj.lignes[#maj.lignes+1] = {id="fusee", nom="Base de lancement", statut="attente", t=computer.uptime()} end
   reseau.diffuserMaj()
 end
 
@@ -11069,7 +11172,9 @@ local function dessiner()
   if vue == "liste" then ordinateurs()
   elseif vue == "tableau" then
     tableau()
-    relief(55, 43, 50, 3, GR, "↻  Mise à jour du système", function() maj = {etape="confirmer"} end, NAVY)
+    relief(31, 43, 48, 3, GR, "↻  Mise à jour du système", function() maj = {etape="confirmer"} end, NAVY)
+    relief(81, 43, 48, 3, 0xFFF0A0, "Base de lancement  ►", function() vue, note, temps = "fusee", nil, nil end, NAVY)
+  elseif vue == "fusee" then pageFusee()
   else detail() end
   local n = 0
   for _,m in ipairs(MACHINES) do if select(3, etat(m.id)) then n = n + 1 end end
@@ -11097,7 +11202,7 @@ L.invalidate()
 local ok, err = xpcall(function()
   while running do
     dessiner()
-    local e = L.pull(choixTemps == "compte" and 0.5 or 1)
+    local e = L.pull((choixTemps == "compte" or vue == "fusee") and 0.5 or 1)
     if e[1] == "modem_message" then recevoir(e) recevoirMaj(e)
     elseif e[1] == "touch" then L.click(e[3], e[4])
     elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
