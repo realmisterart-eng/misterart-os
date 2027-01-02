@@ -498,6 +498,131 @@ function M.couper() M.pompe = false envoye = nil sortie(false) envoye = nil end
 
 return M
 --@@FIN
+--@@FICHIER /usr/lib/misterart_spacem.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- SpaceM : porte du sas, chargeur de carburant et raffinerie.
+-- Tourne en fond : le compte à rebours continue même si l'application est réduite ou fermée.
+local component = require("component")
+local computer = require("computer")
+local event = require("event")
+local serialization = require("serialization")
+local S = require("misterart_reglages")
+
+local M = {jusqua=nil, total=0}
+local FICHIER = "/etc/spacem.cfg"
+local duree = nil
+
+---------------------------------------------------------------- temps d'ouverture (en secondes)
+function M.duree()
+  if duree then return duree end
+  duree = 90
+  local f = io.open(FICHIER, "r")
+  if f then
+    local ok, t = pcall(serialization.unserialize, f:read("*a"))
+    f:close()
+    if ok and type(t) == "table" and tonumber(t.duree) then duree = math.max(1, math.min(3599, math.floor(t.duree))) end
+  end
+  return duree
+end
+function M.enregistrer(s)
+  duree = math.max(1, math.min(3599, math.floor(s)))
+  local f = io.open(FICHIER, "w")
+  if not f then return false end
+  f:write(serialization.serialize({duree=duree})) f:close()
+  return true
+end
+function M.horloge(s) return string.format("%02d:%02d", s//60, s % 60) end
+
+---------------------------------------------------------------- porte : un signal redstone l'ouvre
+function M.redstone() return component.isAvailable("redstone") and component.redstone.setOutput ~= nil end
+local function sortie(on)
+  if not M.redstone() then return false end
+  for cote=0,5 do pcall(component.redstone.setOutput, cote, on and 15 or 0) end
+  return true
+end
+function M.ouvrir()
+  if not sortie(true) then return false end
+  M.total = M.duree()
+  M.jusqua = computer.uptime() + M.total
+  return true
+end
+function M.fermer()
+  M.jusqua = nil
+  sortie(false)
+end
+function M.reste() return M.jusqua and math.max(0, math.ceil(M.jusqua - computer.uptime())) or nil end
+function M.suivre() if M.jusqua and computer.uptime() >= M.jusqua then M.fermer() end end
+
+---------------------------------------------------------------- machines de Galacticraft
+local function appel(nom, methode, ...)
+  if not component.isAvailable(nom) then return nil end
+  local ok, a = pcall(component[nom][methode], ...)
+  if ok then return a end
+  return nil
+end
+local function cuve(t)
+  if type(t) ~= "table" then return nil end
+  local max = tonumber(t.capacity) or 0
+  local q = tonumber(t.amount) or (type(t.fluid) == "table" and tonumber(t.fluid.amount)) or 0
+  if max <= 0 then return nil end
+  return {q=q, max=max, pct=math.max(0, math.min(100, math.floor(100*q/max + 0.5)))}
+end
+function M.chargeur()
+  if not component.isAvailable("fuel_loader") then return nil end
+  return {marche=appel("fuel_loader", "isEnabled") == true, plein=appel("fuel_loader", "isLoading") == true,
+    cuve=cuve(appel("fuel_loader", "getFuelTank"))}
+end
+function M.raffinerie()
+  if not component.isAvailable("refinery") then return nil end
+  return {marche=appel("refinery", "isEnabled") == true, petrole=cuve(appel("refinery", "getOilTank")),
+    carburant=cuve(appel("refinery", "getFuelTank"))}
+end
+function M.commander(nom, on) appel(nom, "setEnabled", on) end
+
+---------------------------------------------------------------- petits écrans : à distribuer au premier lancement
+function M.proposerEcrans()
+  pcall(function()
+    local autres = require("misterart_ecrans").autres()
+    local cfg = S.lire()
+    if next(cfg.ecrans) then return end
+    for i,role in ipairs({"sas", "carburant", "raffinerie"}) do
+      if autres[i] then cfg.ecrans[autres[i]] = role end
+    end
+    if next(cfg.ecrans) then S.ecrire(cfg) end
+  end)
+end
+
+---------------------------------------------------------------- travail de fond
+local function fond()
+  pcall(M.suivre)
+  pcall(function()
+    if next(S.lire().ecrans) then require("misterart_ecrans").rafraichir() end
+  end)
+end
+-- un clic sur le bouton « FERMER » du petit écran du sas
+local function toucher(_, ecran, x, y)
+  if M.jusqua and ecran ~= component.gpu.getScreen() and y >= 17 and S.lire().ecrans[ecran] == "sas" then M.fermer() end
+end
+local function couper() if M.jusqua then M.fermer() end end
+
+local minuterie
+function M.demarrer()
+  if minuterie or not S.lire().installees.spacem then return end
+  M.fermer()                                -- à l'allumage, la porte est toujours fermée
+  minuterie = event.timer(0.5, fond, math.huge)
+  event.listen("touch", toucher)
+  event.listen("shutdown", couper)
+end
+function M.arreter()
+  if not minuterie then return end
+  event.cancel(minuterie) minuterie = nil
+  event.ignore("touch", toucher)
+  event.ignore("shutdown", couper)
+  couper()
+end
+
+return M
+--@@FIN
 --@@FICHIER /usr/lib/misterart_ecrans.lua
 -- Misterart OS : créé par LeMisterart et IA Claude
 -- Les écrans en plus : chacun affiche ce qu'on a choisi dans Paramètres → Écrans.
@@ -508,7 +633,8 @@ local S = require("misterart_reglages")
 
 local M = {}
 M.CHOIX = {{"", "Non utilisé"}, {"reservoir", "Réservoir eau"}, {"labo", "Laboratoire (graine analysée)"},
-  {"lumieres", "Lumières (allumées / éteintes)"}, {"heure", "Heure"}, {"rien", "Rien (écran noir)"}}
+  {"lumieres", "Lumières (allumées / éteintes)"}, {"heure", "Heure"}, {"rien", "Rien (écran noir)"},
+  {"sas", "SpaceM : porte du sas"}, {"carburant", "SpaceM : carburant"}, {"raffinerie", "SpaceM : raffinerie"}}
 
 -- l'écran principal est celui sur lequel travaille la carte graphique
 function M.autres()
@@ -644,6 +770,57 @@ VUES.heure = function()
 end
 VUES.rien = function() return "rien", function() end end
 
+-- petits écrans de SpaceM
+local function cuve(x, y, w, h, c, couleur)
+  bloc(x, y, w, h, 0x787878)
+  bloc(x+1, y+1, w-2, h-2, 0x1E1E2D)
+  local n = c and math.floor((h-2)*c.pct/100 + 0.5) or 0
+  if n > 0 then bloc(x+1, y+h-1-n, w-2, n, couleur) end
+  local s = c and (c.pct.." %") or "-- %"
+  txt(x + (w - unicode.len(s))//2, y+h, s, 0xFFFFFF)
+end
+VUES.sas = function()
+  local M = require("misterart_spacem")
+  local reste, t = M.reste(), M.duree()
+  return tostring(reste)..";"..t, function()
+    titre("S A S")
+    if reste then
+      centre(6, "● PORTE OUVERTE", 0x00FF80)
+      gros(9, M.horloge(reste), 0xFFDB00)
+      bloc(5, 17, W-8, 5, 0xCC3300)
+      centre(19, "F E R M E R", 0xFFFFFF, 0xCC3300)
+    else
+      centre(6, "● PORTE FERMÉE", 0xFF4940)
+      gros(11, M.horloge(t), 0x787878)
+      centre(19, "Temps d'ouverture enregistré", 0x969696)
+    end
+  end
+end
+VUES.carburant = function()
+  local c = require("misterart_spacem").chargeur()
+  local p = c and c.cuve and c.cuve.pct
+  return table.concat({tostring(c ~= nil), tostring(p), tostring(c and c.marche), tostring(c and c.plein)}, ";"), function()
+    titre("C A R B U R A N T")
+    if not c then return centre(H//2, "Chargeur non détecté", 0xFFB600) end
+    cuve(W//2 - 9, 5, 18, H-9, c.cuve, 0xFFB600)
+    centre(H-2, c.marche and "● Chargeur en marche" or "● Chargeur à l'arrêt", c.marche and 0x00FF80 or 0xC3C3C3)
+    centre(H-1, c.plein and "Plein de la fusée en cours" or "", 0xFFDB00)
+  end
+end
+VUES.raffinerie = function()
+  local r = require("misterart_spacem").raffinerie()
+  local o, c = r and r.petrole and r.petrole.pct, r and r.carburant and r.carburant.pct
+  return table.concat({tostring(r ~= nil), tostring(o), tostring(c), tostring(r and r.marche)}, ";"), function()
+    titre("R A F F I N E R I E")
+    if not r then return centre(H//2, "Raffinerie non détectée", 0xFFB600) end
+    txt(W//4 - 3, 5, "Pétrole", 0xFFFFFF)
+    txt(3*W//4 - 3, 5, "Carburant", 0xFFFFFF)
+    cuve(W//4 - 6, 6, 13, H-10, r.petrole, 0x996D40)
+    cuve(3*W//4 - 5, 6, 13, H-10, r.carburant, 0xFFB600)
+    centre(H-1, r.marche and "● Raffinage en marche" or "● Raffinage à l'arrêt", r.marche and 0x00FF80 or 0xC3C3C3)
+  end
+end
+
 ---------------------------------------------------------------- affichage
 -- travaille sur un autre écran, puis revient sur le principal
 local function surEcran(adresse, dessin)
@@ -750,9 +927,10 @@ return S
 -- Icônes des applications (24 x 24 points, style vieux Windows)
 local L = require("misterart_lib")
 local unicode = require("unicode")
-local P = {["a"]=0x0F0F0F, ["b"]=0xE1E1E1, ["c"]=0xFF9100, ["d"]=0xA5A5A5, ["e"]=0x0048BF, ["f"]=0x3391FF, ["g"]=0xCCFFFF, ["h"]=0xFFDA00, ["i"]=0xFFFFBF, ["j"]=0xCC6D00, ["k"]=0xC3C3C3, ["l"]=0x787878, ["m"]=0x4B4B4B, ["n"]=0x878787, ["o"]=0xD2D2D2, ["p"]=0xFFFF7F, ["q"]=0x5A5A5A, ["r"]=0xFFFFFF, ["s"]=0x696969, ["t"]=0xF0F0F0, ["u"]=0x99B6BF, ["v"]=0xCCDAFF, ["w"]=0xCCFFBF, ["x"]=0x33B63F, ["y"]=0x99FFBF, ["z"]=0xCC0000, ["A"]=0xCC483F, ["B"]=0x969696, ["C"]=0xFF917F, ["D"]=0xFFB600, ["E"]=0xB4B4B4}
+local P = {["a"]=0x0F0F0F, ["b"]=0xE1E1E1, ["c"]=0xFF9100, ["d"]=0xA5A5A5, ["e"]=0x0048BF, ["f"]=0x3391FF, ["g"]=0xCCFFFF, ["h"]=0xFFDA00, ["i"]=0xFFFFBF, ["j"]=0xCC6D00, ["k"]=0xC3C3C3, ["l"]=0x787878, ["m"]=0x4B4B4B, ["n"]=0x878787, ["o"]=0xD2D2D2, ["p"]=0xFFFF7F, ["q"]=0x5A5A5A, ["r"]=0xFFFFFF, ["s"]=0x696969, ["t"]=0xF0F0F0, ["u"]=0x99B6BF, ["v"]=0xCCDAFF, ["w"]=0xCCFFBF, ["x"]=0x33B63F, ["y"]=0x99FFBF, ["z"]=0xCC0000, ["A"]=0xCC483F, ["B"]=0x969696, ["C"]=0xFF917F, ["D"]=0xFFB600, ["E"]=0xB4B4B4, ["F"]=0x0F1840}
 local D = {
 reservoir={"........................","...aaaaaaaaaaaaaaaaaa...","...aaaaaaaaaaaaaaaaaa...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...affffffffffffffffa...","...affffffffffffffffa...","...affffffffffffffffa...","...affffffffffffffffa...","...affffffffffffffffa...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aaaaaaaaaaaaaaaaaa...","........................","........................"},
+spacem={"........................",".......FFFFFFFFFF.......","......FFFrFFFFFFFF......","....FFFFFFFFFFFFFFFFz...","...FFFFFFFFFFFFFFzzzz...","...FFrFFFFFFFFFFFttzz...","..FFFFFFFFFFFFFtttttzF..",".FFFFFFFFFFFFFFttttttFF.",".FFFFFFFFFFFFFttfftttFF.",".FFFFFFFFFFFFFttfftttFF.",".FFrFFFFFFFFztttttttFFF.",".FFFFFFFFFFzztttttttFFF.",".FFFFFFFFFFztttttttzFFF.",".FFFFkkkkkzzztttttzzFFF.",".FFFkkkkkkzzzzFtttzzFFF.",".FFkkkkklzkDDFFFtFzzFFF.",".FFkkllkkkDDDDFFFFFzFFF.","..FkkkkkkkDDDDDDFFFFFF..","...kkkkkkkkDDDDDDFFFF...","...kkkkkllkkDDDDFFFFF...","....kkkkkkkFFFFDFFFF....",".....kkkkkFFFrFFFF......",".......FFFFFFFFFF.......","........................"},
 ecrans={"........................","........................",".aaaaaaaaaaaaaaaa.......",".akkkkkkkkkkkkkka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffaaaaaaaaaaaaaaaa.",".akffffakkkkkkkkkkkkkka.",".akffffakeeeeeeeeeeeeka.",".akkkkkakeeeeeeeeeeeeka.",".aaaaaaakeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akkkkkkkkkkkkkka.",".......aaaaaaaaaaaaaaaa.",".............aaaa.......",".............aaaa.......","........................"},
 e2pz={"......aaaaaaaaaaa.......",".....aacccccccccaa......","....accacccccccacca.....","...acccacccccccaccca....","..acccccaaaaaaaccccca...",".acccccaacccccaaccccca..","aaccccaccacccaccaccccaa.","acaacacccaaaaacccacaaca.","acccaaccacacacaccaaccca.","acccacaaccaaaccaacaccca.","acccaccaaaazzaaaccaccca.","acccaccacazzzzaaccaccca.","acccaccaaazzzzaaccaccca.","acccacaaccazzacaacaccca.","acccaaccacaaacaccaaccca.","acaacacccaaaaacccacaaca.","aaccccaccacccaccaccccaa.",".acccccaacccccaaccccca..","..acccccaaaaaaaccccca...","...acccacccccccaccca....","....accacccccccacca.....",".....aacccccccccaa......","......aaaaaaaaaaa.......","........................"},
 rapport={"........................","........aaaaaaaa........","........alllllla........","....aaaaallllllaaaaa....","....aDDDaaaaaaaaDDDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrreeeeeeeerrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrzzzzzzzzrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDDDDDDDDDDDDDDa....","....aaaaaaaaaaaaaaaa...."},
@@ -2877,7 +3055,7 @@ local function logo()
     txt(x, r[2], table.concat(s), l.PAL[r[3]], r[4] == 0 and NOIR or l.PAL[r[4]])
   end
   centre(0, 160, 32, espace("MISTERART OS").."     v1.1", BL, NOIR)
-  centre(0, 160, 34, "système d'exploitation pour quelques mods", VERT, NOIR)
+  centre(0, 160, 34, "Système d'exploitation by LeMisterart", VERT, NOIR)
 end
 local function ecranAllume()                       -- « turnOn » est lent : seulement si l'écran est éteint
   local e = gpu().getScreen()
@@ -6504,7 +6682,7 @@ local function demarrage()
   L.fill(0, 0, 160, 50, 0x000000)
   braille(logo.LOGO, 0, 0, 0x000000)
   L.ctext(0, 160, 32, L.spaced("MISTERART OS").."     v1.1", 0xFFFFFF, 0x000000)
-  L.ctext(0, 160, 34, "système d'exploitation pour quelques mods", 0x66FF40, 0x000000)
+  L.ctext(0, 160, 34, "Système d'exploitation by LeMisterart", 0x66FF40, 0x000000)
   L.rect(52, 74, 56, 6, 0x787878) L.rect(53, 75, 54, 4, 0x000000)
   local start = computer.uptime()
   repeat
@@ -6544,13 +6722,14 @@ local APPS = {
   {id="compresseur", nom="Compresseur", chemin="/usr/misterart/compresseur.lua"},
   {id="e2pz", nom="E2PZ", chemin="/usr/misterart/e2pz_app.lua", besoin="zpmhub", manque="Aucun hub d'E2PZ relié à cet ordinateur."},
   {id="reservoir", nom="Réservoir eau", chemin="/usr/misterart/reservoir_app.lua", besoin="debug", manque="Il faut la Carte de débogueur dans cet ordinateur."},
+  {id="spacem", nom="SpaceM", chemin="/usr/misterart/spacem_app.lua"},
   {id="ecrans", nom="Écrans", interne=true},
 }
 -- place du bouton cadenas dans chaque application (le réacteur la choisit selon son style)
-local CADENAS = {eclairage={x=120, y=0}, arc={x=120, y=0}, labo={x=135, y=0}, compresseur={x=135, y=0}, central={x=118, y=0}, e2pz={x=135, y=0}, reservoir={x=135, y=0}}
+local CADENAS = {eclairage={x=120, y=0}, arc={x=120, y=0}, labo={x=135, y=0}, compresseur={x=135, y=0}, central={x=118, y=0}, e2pz={x=135, y=0}, reservoir={x=135, y=0}, spacem={x=135, y=0}}
 local DESCRIPTIONS = {central="Toute la base", porte="Just Stargate", eclairage="Lampes de la base", arc="Projecteurs",
   reacteur="Extreme Reactors", labo="Cultures et recherche", compresseur="Air comprimé",
-  e2pz="Centrale des Anciens", reservoir="Eau et pompe", ecrans="Écrans en plus"}
+  e2pz="Centrale des Anciens", reservoir="Eau et pompe", spacem="Base de lancement", ecrans="Écrans en plus"}
 local running, menu, message = true, false, nil
 local selection, dernierClic = nil, 0       -- icône en surbrillance, heure du clic
 local cadenasVue = nil
@@ -6649,7 +6828,7 @@ end
 ----------------- fenêtres
 local TITRES = {ordinateur="Ordinateur", peripheriques="Périphériques", installer="Installer une application",
   messages="Messages", rapport="Rapport de la base"}
-local TAILLE_F = {ordinateur={46, 34}, peripheriques={92, 43}, installer={114, 34}, messages={112, 40}, rapport={128, 38}}
+local TAILLE_F = {ordinateur={46, 34}, peripheriques={92, 43}, installer={114, 45}, messages={112, 40}, rapport={128, 38}}
 local conv, msgSaisie, msgErreur, page = "tous", "", nil, 0     -- messagerie et rapport
 local envoyerMessage
 local function rang(id) for i,f in ipairs(fenetres) do if f.id == id then return i end end end
@@ -6913,7 +7092,7 @@ end
 CONTENU.installer = function(f, x, y)
   L.fill(x+2, y+3, f.w-4, f.h-6, BLANC)
   for i,app in ipairs(APPS) do
-    local tx, ty = x + 2 + ((i-1)%5)*22, y + 3 + ((i-1)//5)*14
+    local tx, ty = x + 2 + ((i-1)%5)*22, y + 3 + ((i-1)//5)*13
     local ok = cfg.installees[app.id]
     icone.petite(app.id, tx+5, ty+1, BLANC)
     if ok then L.text(tx+19, ty+1, "✓", 0x009240, BLANC) end
@@ -7685,6 +7864,7 @@ local function main()
   end
   pcall(reseau.demarrer)          -- envoie l'état de la machine au Centre de contrôle
   pcall(base.demarrer)            -- noms, messages, rapport, alertes
+  pcall(function() require("misterart_spacem").demarrer() end)   -- sas et petits écrans de SpaceM
   -- après une mise à jour : on le dit au central, plusieurs fois au cas où
   local okBilan, central, statut = pcall(function() return require("misterart_maj").bilan() end)
   if okBilan and central then
@@ -7745,6 +7925,7 @@ end
 
 local ok, err = xpcall(main, debug.traceback)
 E.stop()
+pcall(function() if package.loaded.misterart_spacem then package.loaded.misterart_spacem.arreter() end end)
 securite.desinstaller()
 pcall(base.arreter)
 pcall(reseau.arreter)
@@ -11135,6 +11316,236 @@ local ok, err = xpcall(function()
     if e[1] == "touch" then joueur = e[6] L.click(e[3], e[4])
     elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
     if attente and computer.uptime() >= attente then chercher() end
+  end
+end, debug.traceback)
+gpu.setBackground(NOIR)
+gpu.setForeground(BLANC)
+gpu.setResolution(ancienL, ancienH)
+require("term").clear()
+if not ok then error(err, 0) end
+--@@FIN
+--@@FICHIER /usr/misterart/spacem_app.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Application « SpaceM » : la base de lancement.
+local component = require("component")
+local computer = require("computer")
+local unicode = require("unicode")
+local L = require("misterart_lib")
+local M = require("misterart_spacem")
+local gpu = component.gpu
+
+local NOIR, BLANC, GRIS, CLAIR, FOND = 0x000000, 0xFFFFFF, 0x787878, 0xC3C3C3, 0xE1E1E1
+local BLEU, NUIT, ROUGE, VERT, JAUNE, PETROLE = 0x3349FF, 0x0F1840, 0xCC3300, 0x00B640, 0xFFB600, 0x996D40
+local running, onglet = true, 1
+local ONGLETS = {"Statuts", "Carburant", "Raffinerie", "Sas"}
+local SOUS = {"Poste de lancement", "Chargeur de carburant", "Pétrole → carburant", "Porte du sas"}
+local edit = nil                              -- temps en cours de réglage : {m, s}
+local saisie, tape = nil, ""                  -- case où l'on écrit au clavier : "m" ou "s"
+
+local function voyant(x, y, on, texte, fg, bg)
+  L.text(x, y, "●", on and VERT or ROUGE, bg or BLANC)
+  L.text(x+2, y, texte, fg or NOIR, bg or BLANC)
+end
+local function carte(x, y, w, h, titre)
+  L.fill(x+1, y+1, w, h, CLAIR)
+  L.fill(x, y, w, h, BLANC)
+  L.fill(x, y, w, 3, NUIT)
+  L.ctext(x, w, y+1, titre, BLANC, NUIT)
+end
+local function barre(x, y, w, cuve, couleur, nom)
+  L.fill(x, y, w, 2, 0x1E1E2D)
+  if cuve then L.fill(x, y, math.floor(w*cuve.pct/100 + 0.5), 2, couleur) end
+  L.ctext(x, w, y+3, nom.." "..(cuve and (cuve.pct.." %") or "-- %"), NOIR, BLANC)
+end
+local function jauge(x, y, w, h, cuve, couleur, nom)
+  L.ctext(x-6, w+12, y-2, nom, NOIR, FOND)
+  L.fill(x, y, w, h, GRIS)
+  L.fill(x+2, y+1, w-4, h-2, 0x1E1E2D)
+  local n = cuve and math.floor((h-2)*cuve.pct/100 + 0.5) or 0
+  if n > 0 then L.fill(x+2, y+h-1-n, w-4, n, couleur) end
+  L.ctext(x, w, y+h+1, cuve and (cuve.pct.." %") or "-- %", NOIR, FOND)
+end
+local function marcheArret(x1, x2, y, w, nom, marche)
+  L.button(x1, y, w, 5, marche and "✓ MARCHE" or "MARCHE", VERT, BLANC, function() M.commander(nom, true) end)
+  L.button(x2, y, w, 5, marche and "ARRÊT" or "✓ ARRÊT", ROUGE, BLANC, function() M.commander(nom, false) end)
+end
+local function absent(quoi)
+  L.fill(30, 18, 100, 9, 0x996D00)
+  L.ctext(30, 100, 21, quoi.." : non détecté", BLANC, 0x996D00)
+  L.ctext(30, 100, 23, "Pose un adaptateur contre la machine et relie-le par câble.", BLANC, 0x996D00)
+end
+-- la porte dessinée : deux battants, ouverts ou fermés
+local function porte(x, y, w, h, ouverte)
+  L.fill(x, y, w, h, GRIS)
+  local ix, iy, iw, ih = x+2, y+1, w-4, h-1
+  if ouverte then
+    local b = math.max(1, iw//8)
+    L.fill(ix, iy, iw, ih, 0x0F0F2D)
+    L.fill(ix, iy, b, ih, 0xA5A5A5) L.fill(ix+iw-b, iy, b, ih, 0xA5A5A5)
+    for _,p in ipairs({{0.25,0.2},{0.65,0.3},{0.45,0.55},{0.75,0.75},{0.3,0.85}}) do
+      L.text(ix + math.floor(iw*p[1]), iy + math.floor(ih*p[2]), "·", BLANC, 0x0F0F2D)
+    end
+  else
+    L.fill(ix, iy, iw//2, ih, 0xA5A5A5) L.fill(ix+iw//2+1, iy, iw - iw//2 - 1, ih, 0xA5A5A5)
+    L.fill(ix+iw//2 - 1, iy+ih//2 - 1, 3, 2, ROUGE)
+  end
+end
+
+---------------------------------------------------------------- les quatre onglets
+local PAGES = {}
+PAGES[1] = function()
+  local c, r, reste = M.chargeur(), M.raffinerie(), M.reste()
+  carte(4, 8, 48, 23, "Chargeur de carburant")
+  if c then
+    voyant(8, 13, c.marche, c.marche and "EN MARCHE" or "À L'ARRÊT")
+    L.text(8, 16, "Plein de la fusée : "..(c.plein and "en cours" or "non"), NOIR, BLANC)
+    barre(8, 22, 40, c.cuve, JAUNE, "Réserve")
+  else voyant(8, 13, false, "NON DÉTECTÉ") end
+  carte(56, 8, 48, 23, "Raffinerie")
+  if r then
+    voyant(60, 13, r.marche, r.marche and "EN MARCHE" or "À L'ARRÊT")
+    barre(60, 17, 40, r.petrole, PETROLE, "Pétrole")
+    barre(60, 24, 40, r.carburant, JAUNE, "Carburant")
+  else voyant(60, 13, false, "NON DÉTECTÉE") end
+  carte(108, 8, 48, 23, "Porte du sas")
+  voyant(112, 13, reste ~= nil, reste and ("OUVERTE  "..M.horloge(reste)) or "FERMÉE")
+  L.text(112, 16, "Temps d'ouverture : "..M.horloge(M.duree()), NOIR, BLANC)
+  porte(120, 19, 24, 10, reste ~= nil)
+  carte(4, 33, 152, 13, "Machines connectées")
+  local roles = {}
+  local cfg = require("misterart_reglages").lire()
+  for _,a in ipairs(require("misterart_ecrans").autres()) do if cfg.ecrans[a] then roles[cfg.ecrans[a]] = true end end
+  for i,v in ipairs({{c ~= nil, "Chargeur de carburant"}, {r ~= nil, "Raffinerie"}, {M.redstone(), "Redstone (porte du sas)"}}) do
+    voyant(8, 35 + i*2, v[1], v[2]..(v[1] and "  —  connecté" or "  —  absent"))
+  end
+  for i,v in ipairs({{"sas", "Sas"}, {"carburant", "Carburant"}, {"raffinerie", "Raffinerie"}}) do
+    voyant(84, 35 + i*2, roles[v[1]], "Écran « "..v[2].." »"..(roles[v[1]] and "  —  connecté" or "  —  absent"))
+  end
+end
+
+PAGES[2] = function()
+  local c = M.chargeur()
+  if not c then return absent("Chargeur de carburant") end
+  jauge(16, 12, 20, 30, c.cuve, JAUNE, "Réserve du chargeur")
+  L.fill(54, 10, 96, 9, BLANC)
+  voyant(60, 12, c.marche, c.marche and "Chargeur EN MARCHE" or "Chargeur À L'ARRÊT")
+  voyant(60, 16, c.plein, c.plein and "Plein de la fusée en cours…" or "Aucun plein en cours")
+  marcheArret(54, 106, 22, 44, "fuel_loader", c.marche)
+  L.text(54, 31, "Il faut du carburant (bidons ou tuyau) et du courant :", NOIR, FOND)
+  L.text(54, 33, "l'ordinateur ne les apporte pas tout seul.", ROUGE, FOND)
+end
+
+PAGES[3] = function()
+  local r = M.raffinerie()
+  if not r then return absent("Raffinerie") end
+  jauge(12, 12, 20, 30, r.petrole, PETROLE, "Pétrole")
+  jauge(128, 12, 20, 30, r.carburant, JAUNE, "Carburant")
+  for i=0,8 do L.text(48 + i*8, 17, "▶▶", r.marche and 0xFF9200 or CLAIR, FOND) end
+  L.fill(50, 21, 60, 3, BLANC)
+  voyant(66, 22, r.marche, r.marche and "Raffinage EN MARCHE" or "Raffinage À L'ARRÊT")
+  marcheArret(44, 82, 28, 34, "refinery", r.marche)
+  L.ctext(40, 80, 36, "Il faut du pétrole et du courant (câble sur le dessus).", NOIR, FOND)
+end
+
+local POLICE = {["0"]="111101101101111", ["1"]="010110010010111", ["2"]="111001111100111", ["3"]="111001111001111",
+  ["4"]="101101111001001", ["5"]="111100111001111", ["6"]="111100111101111", ["7"]="111001010010010",
+  ["8"]="111101111101111", ["9"]="111101111001111", [":"]="000010000010000"}
+local function gros(x, w, y, s, fg)
+  local dx = x + (w - (#s*10 - 2))//2
+  for i=1,#s do
+    local g = POLICE[s:sub(i,i)]
+    for l=0,4 do
+      for c=0,2 do
+        if g and g:sub(l*3+c+1, l*3+c+1) == "1" then L.fill(dx + (i-1)*10 + c*3, y+l, 3, 1, fg) end
+      end
+    end
+  end
+end
+
+-- VALIDER : ce qui est affiché devient le temps d'ouverture
+local function valider()
+  if saisie and tape ~= "" then edit[saisie] = math.min(59, tonumber(tape)) end
+  saisie, tape = nil, ""
+  if edit.m == 0 and edit.s == 0 then edit.s = 1 end
+  M.enregistrer(edit.m*60 + edit.s)
+end
+local function finSaisie()
+  if saisie and tape ~= "" then edit[saisie] = math.min(59, tonumber(tape)) end
+  saisie, tape = nil, ""
+end
+local function caseTemps(x, nom, cle)
+  L.ctext(x, 24, 37, nom, NOIR, BLANC)
+  L.button(x, 39, 6, 3, "-", CLAIR, NOIR, function() finSaisie() edit[cle] = (edit[cle] - 1) % 60 end)
+  local actif = saisie == cle
+  local texte = actif and (tape == "" and "__" or tape.."_") or string.format("%02d", edit[cle])
+  L.button(x+7, 39, 10, 3, texte, actif and BLEU or NUIT, actif and BLANC or JAUNE, function() finSaisie() saisie = cle end)
+  L.button(x+18, 39, 6, 3, "+", CLAIR, NOIR, function() finSaisie() edit[cle] = (edit[cle] + 1) % 60 end)
+end
+
+PAGES[4] = function()
+  if not edit then local d = M.duree() edit = {m=d//60, s=d % 60} end
+  local reste = M.reste()
+  porte(6, 9, 48, 33, reste ~= nil)
+  voyant(22, 44, reste ~= nil, reste and "PORTE OUVERTE" or "PORTE FERMÉE", NOIR, FOND)
+  L.fill(62, 8, 92, 13, NUIT)
+  L.ctext(62, 92, 9, reste and "Fermeture dans" or "Temps d'ouverture", BLANC, NUIT)
+  gros(62, 92, 12, M.horloge(reste or M.duree()), reste and JAUNE or GRIS)
+  if reste and M.total > 0 then
+    L.fill(68, 19, 80, 1, GRIS)
+    L.fill(68, 19, math.floor(80*reste/M.total + 0.5), 1, JAUNE)
+  end
+  L.button(62, 23, 44, 5, "OUVRIR", VERT, BLANC, function() M.ouvrir() end)
+  L.button(110, 23, 44, 5, "FERMER", ROUGE, BLANC, function() M.fermer() end)
+  L.fill(62, 31, 92, 16, BLANC)
+  L.ctext(62, 92, 33, "Temps d'ouverture (réglage manuel)", BLEU, BLANC)
+  L.ctext(62, 92, 35, "Clique sur une case pour écrire au clavier", GRIS, BLANC)
+  caseTemps(66, "MINUTES", "m")
+  caseTemps(95, "SECONDES", "s")
+  L.button(126, 39, 24, 3, "VALIDER", BLEU, BLANC, valider)
+  L.ctext(62, 92, 44, "Temps enregistré : "..M.horloge(M.duree()), NOIR, BLANC)
+  if not M.redstone() then L.ctext(62, 92, 45, "Redstone absente : la porte ne peut pas bouger.", ROUGE, BLANC) end
+end
+
+local function dessiner()
+  L.clear()
+  L.fill(0, 0, 160, 50, FOND)
+  L.fill(0, 0, 160, 3, BLEU)
+  L.text(3, 1, "SpaceM  —  "..SOUS[onglet], BLANC, BLEU)
+  L.fill(0, 3, 160, 3, CLAIR)
+  for i,nom in ipairs(ONGLETS) do
+    local actif = i == onglet
+    L.button(2 + (i-1)*24, 3, 22, 3, nom, actif and BLANC or 0xA5A5A5, actif and BLEU or NOIR,
+      function() onglet, saisie, tape, edit = i, nil, "", nil end)
+  end
+  PAGES[onglet]()
+  L.ctext(0, 160, 49, "Créé et développé par LeMisterart assisté par IA Claude", GRIS, FOND)
+  L.flush()
+end
+
+local function touche(car, code)
+  if not saisie then return end
+  if code == 28 then valider()
+  elseif code == 14 then tape = tape:sub(1, -2)
+  elseif car >= 48 and car <= 57 then tape = (#tape >= 2 and "" or tape)..string.char(car) end
+end
+
+if gpu.maxResolution() < 160 then
+  io.stderr:write("Il faut une carte graphique et un écran de niveau 3.\n")
+  return
+end
+local ancienL, ancienH = gpu.getResolution()
+gpu.setResolution(160, 50)
+L.invalidate()
+M.demarrer()
+M.proposerEcrans()
+local ok, err = xpcall(function()
+  while running do
+    M.suivre()
+    dessiner()
+    local e = L.pull(0.5)
+    if e[1] == "touch" then L.click(e[3], e[4])
+    elseif e[1] == "key_down" then touche(e[3], e[4])
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
   end
 end, debug.traceback)
 gpu.setBackground(NOIR)
