@@ -17,8 +17,8 @@ if computer.totalMemory() < 1048576 then
 end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
-for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 552067 - dejaLa) + 30*1024
+for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_graines.lua", "/usr/lib/misterart_reservoir.lua", "/usr/lib/misterart_ecrans.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/usr/misterart/reservoir_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
+local besoin = math.max(0, 611322 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -31,7 +31,7 @@ end
 if not source then return stop("Placez le fichier dans /home sous le nom installation.lua") end
 
 local AUTO = (...) == "auto"             -- lancé par « Mise à jour du système »
-print("Installation de Misterart OS v1.0...")
+print("Installation de Misterart OS v1.1...")
 for _, d in ipairs({"/usr/bin", "/usr/lib", "/usr/misterart", "/ags", "/etc"}) do filesystem.makeDirectory(d) end
 
 local dans, sortie, nombre = false, nil, 0
@@ -54,7 +54,7 @@ for ligne in source:lines() do
   end
 end
 source:close()
-if nombre ~= 23 or dans then
+if nombre ~= 27 or dans then
   return stop("Fichier d'installation incomplet : retéléchargez-le.")
 end
 
@@ -105,7 +105,7 @@ end
 
 print("")
 pcall(filesystem.remove, ICI)            -- le fichier d'installation ne sert plus
-print("Misterart OS v1.0 est installé !")
+print("Misterart OS v1.1 est installé !")
 if AUTO then
   local m = io.open("/etc/misterart_maj", "r")
   if m then
@@ -266,6 +266,567 @@ function L.pull(timeout)
 end
 return L
 --@@FIN
+--@@FICHIER /usr/lib/misterart_graines.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Noms des graines en français et images (textures de Pam's HarvestCraft)
+local G = {}
+local NOMS = {
+  ["agave"]="Agave",
+  ["allium"]="Allium",
+  ["amaranth"]="Amarante",
+  ["arrowroot"]="Marante",
+  ["artichoke"]="Artichaut",
+  ["asparagus"]="Asperge",
+  ["bamboo shoot"]="Pousse de bambou",
+  ["barley"]="Orge",
+  ["bean"]="Haricot",
+  ["beet"]="Betterave",
+  ["beetroot"]="Betterave rouge",
+  ["bellpepper"]="Poivron",
+  ["blackberry"]="Mûres",
+  ["blue orchid"]="Orchidée bleue",
+  ["blueberry"]="Myrtilles",
+  ["broccoli"]="Brocoli",
+  ["brown mushroom"]="Champignon brun",
+  ["brussel sprout"]="Chou de Bruxelles",
+  ["cabbage"]="Chou",
+  ["cactus"]="Cactus",
+  ["cactus fruit"]="Fruit du cactus",
+  ["candleberry"]="Baies d'arbre à suif",
+  ["cantaloupe"]="Melon",
+  ["carrot"]="Carotte",
+  ["cassava"]="Manioc",
+  ["cauliflower"]="Chou-fleur",
+  ["celery"]="Céleri",
+  ["chickpea"]="Pois chiche",
+  ["chili pepper"]="Piment",
+  ["coffee"]="Grains de café",
+  ["corn"]="Maïs",
+  ["cotton"]="Coton",
+  ["cranberry"]="Canneberges",
+  ["cucumber"]="Concombre",
+  ["curry leaf"]="Curry",
+  ["curryleaf"]="Curry",
+  ["daisy"]="Marguerite",
+  ["dandelion"]="Pissenlit",
+  ["eggplant"]="Aubergine",
+  ["elderberry"]="Baies de sureau",
+  ["flax"]="Lin",
+  ["garlic"]="Ail",
+  ["giga pickle"]="Cornichon géant",
+  ["gigapickle"]="Cornichon géant",
+  ["ginger"]="Gingembre",
+  ["grape"]="Raisin",
+  ["green grape"]="Raisin blanc",
+  ["greengrape"]="Raisin blanc",
+  ["huckleberry"]="Airelles",
+  ["jicama"]="Jicama",
+  ["juniper berry"]="Baies de genièvre",
+  ["juniperberry"]="Baies de genièvre",
+  ["jute"]="Jute",
+  ["kale"]="Chou frisé",
+  ["kenaf"]="Kénaf",
+  ["kiwi"]="Kiwi",
+  ["kohlrabi"]="Chou-rave",
+  ["leek"]="Poireau",
+  ["lentil"]="Lentilles",
+  ["lettuce"]="Laitue",
+  ["melon"]="Pastèque",
+  ["millet"]="Millet",
+  ["mulberry"]="Mûres de mûrier",
+  ["mustard"]="Graines de moutarde",
+  ["nether"]="Verrue du Nether",
+  ["nether wart"]="Verrue du Nether",
+  ["oats"]="Avoine",
+  ["okra"]="Gombo",
+  ["onion"]="Oignon",
+  ["orange tulip"]="Tulipe orange",
+  ["parsnip"]="Panais",
+  ["peanut"]="Cacahuète",
+  ["peas"]="Petits pois",
+  ["pineapple"]="Ananas",
+  ["pink tulip"]="Tulipe rose",
+  ["poppy"]="Coquelicot",
+  ["potato"]="Pomme de terre",
+  ["pumpkin"]="Citrouille",
+  ["quinoa"]="Quinoa",
+  ["radish"]="Radis",
+  ["raspberry"]="Framboises",
+  ["red mushroom"]="Champignon rouge",
+  ["red tulip"]="Tulipe rouge",
+  ["rhubarb"]="Rhubarbe",
+  ["rice"]="Riz",
+  ["rutabaga"]="Rutabaga",
+  ["rye"]="Seigle",
+  ["scallion"]="Oignon vert",
+  ["seaweed"]="Algue",
+  ["sesame seeds"]="Graines de sésame",
+  ["sisal"]="Sisal",
+  ["soybean"]="Soja",
+  ["spice leaf"]="Herbe aromatique",
+  ["spiceleaf"]="Herbe aromatique",
+  ["spinach"]="Épinard",
+  ["strawberry"]="Fraise",
+  ["sugarcane"]="Canne à sucre",
+  ["sweet potato"]="Patate douce",
+  ["taro"]="Taro",
+  ["tea"]="Feuille de thé",
+  ["tomatillo"]="Tomatille",
+  ["tomato"]="Tomate",
+  ["turnip"]="Navet",
+  ["water chestnut"]="Châtaigne d'eau",
+  ["weed"]="Mauvaise herbe",
+  ["wheat"]="Blé",
+  ["white mushroom"]="Champignon de Paris",
+  ["white tulip"]="Tulipe blanche",
+  ["winter squash"]="Courge musquée",
+  ["zucchini"]="Courgette",
+}
+G.images = {
+  ["Agave"]={c={0x2D2D2D,0x336D40,0x334940,0x339240,0x66B680,0x99DB80,0xCCDBBF,0x339280,0x99DBBF},p={"...........aaaa",".........aababa",".......aacdcca.","......abcbcbca.",".....abbdccca..","....abbdbbba...","...abdeddba....","...adbdebba....","..aefeeeda.....",".adeeefdda.....",".aefgfeeba.....","aggffegfa......","adeggffea......",".aheiggfa......","..aaheega......","....aaaa......."}},
+  ["Amarante"]={c={0x990040,0x660040,0x992440,0x334900,0x004900,0x336D00,0x002400,0x660000,0x0F0F0F},p={".........aab....","........bbbb....","......bcabbb....",".....bbbbab.....","....aabbbcca.bbb","...bbbbaabbabbbb","...bdeaccbbbbbbb","...ffabbbcbbbbb.","..dfccaababbbb..",".dfbbbbcbbbbbb..","efgbegbaagbbb...","eg.edgbbfebb....","..edgbbfehb.....",".edgiefgg.......","egg.efg.........","gi..ii.........."}},
+  ["Marante"]={c={0x996D40,0x999280,0xCCB680},p={"........aa.",".......abaa","......aacaa",".....abaaaa","....aacaaa.","...abaaaa..","..aacaaa...",".abaaaa....",".acaaa.....","abaaa......",".aa........"}},
+  ["Artichaut"]={c={0x669240,0x336D40,0xA5A5A5,0xCCB6BF},p={".....a.....","...ababa...","..bbaaabb..","..aababaa..",".abbaaabbb.",".aaababaaa.",".baaaaaaab.",".bbaaaaabb.","bbbbbabbbbb","aaabbbbbaab",".bbbaaabbb.","....cdc...."}},
+  ["Asperge"]={c={0x669240,0x66B640,0x336D40,0x666D40},p={"aaa...........","aaabc.........","cacdac........",".accca........",".cacbac.......","..caaacc......","....ccccc.....",".....ccccc....","......ccccc...",".......ccccc..","........ccccc.",".........ccccc","..........cccc","...........ccc"}},
+  ["Pousse de bambou"]={c={0x664900,0xCC9240,0x996D00,0x662400,0x332400,0x666D00,0x334900,0x999240,0x99B640,0x669200,0x336D00},p={"....a....","...aba...","..abacd..","..dabad..",".addcada.",".abdddbd.",".ecadbce.","fgadbcagf","ffgccagfg","ghfeaegfg","giffgghjg","gjffghjfg",".gkgijfg.","..gkjkg.."}},
+  ["Orge"]={c={0x999240,0x666D40,0xCCDBBF,0xCCB680,0x99B680,0x669240,0x99B640,0x664900,0xCCDB80},p={"......a.b.a....","......acda.....","......acae.a...","......acd.deaf.",".....gedadcda..",".....gdaecef.e.",".....cadceeccec",".....ceafadfab.","....hhaeaefe.aa","..aahhhbbaefa..","aaidchh........",".aecea.........",".egca..........","..g.a.........."}},
+  ["Haricot"]={c={0x666D40,0x664940,0x334900,0xCC9240,0x996D40,0x2D2D2D,0x332400,0x999240},p={"........ab....",".......cdef...","......gghaf...",".....ahhebf...",".....beabf....","......bbf.....",".ba...........","behg..........","bahgc......ab.","fbehda....cdef",".fbaeb...gghaf","..fff...ahhebf","........beabf.",".........bbf.."}},
+  ["Betterave"]={c={0x336D40,0x99B640,0x006D00,0x339240,0x669240,0x99DB40,0x66B640,0x669200,0x004900,0x334900,0x332400,0x339200,0x336D00,0x666D00,0x002400,0x664940,0x992480,0x990040,0x662440,0x330040,0x660040,0xCC4980,0x990080,0x992440,0x332440,0xCC2480,0x994980},p={".....a.....","aaa.aba.cad","cefcfghcgfc","ihgaghajhdk",".aajhlcaaj.","...ajajm...","....mlj....","....chi....","...jnjmo...","...pqrst...","..uqvwqxy..","..urzzrxy..","...Asrss...","....tsy....",".....s....."}},
+  ["Poivron"]={c={0x336D40,0x666D00,0x99B640,0x336D00,0x669240,0x66B640,0xCCDB40,0x334900},p={".....a......","....bcd.....","...aed......","...aeeaea...","..aaefeeee..",".aeegceecea.","deeccceefeaa","aceccffeefea","aceecffeefea","hefecffeeeaa",".afefffeeee.",".aeeefeaeaa.","..deaeeaaaa.","..aaaaaaaaa.","...aaaaaaa..","....aaaa...."}},
+  ["Mûres"]={c={0x99B640,0x669200,0x2D2D2D,0x1E1E1E,0x662440,0x994980,0x332440,0x666D00,0x664980,0x0F0F0F,0x664940},p={"........abb...","....cddabb....","....efgdbahhh.",".hhdgegddhhb..",".babdcgidhaabb","..hbddeggdddh.","..ggdjccdffgd.","hdkfgjjddgggd.","hdgggjgfkcgd..","..decjgecd....","..hgddjgd.....","..abah........","...bh.........",".............."}},
+  ["Myrtilles"]={c={0x99B640,0x669200,0x002440,0x1E1E1E,0x334980,0x336DBF,0x334940,0x666D00,0x004940,0x0F0F0F,0x3392BF},p={"........abb...","....ccdabb....","....efgcbahhh.",".hhdgegdchhb..",".babccifchaabb","..hbcceggdcdh.","..cicjcccffcc.","hcefgjdccggcc.","hcgggdikecec..","..cecjgecc....","..hcccdgc.....","..abah........","...bh.........",".............."}},
+  ["Brocoli"]={c={0x669240,0x99B640,0xCCDBBF,0x99DB80,0xE1E1E1},p={"...ababaa...",".aabaaabaa..",".aaaabaaba..","abaababaaaa.","babaababaaba","aa.ccaaaabab","....cacaaaba","...acccacab.","..caccacc...","..cdccdc....","...ceccc....","...eece.....",".....ce....."}},
+  ["Chou de Bruxelles"]={c={0x339200,0x669200,0x99DB80,0x99DB00,0x99B640,0x66B600,0x66B640,0xCCFF40,0xFFFFBF,0x99DB40,0xCCDB40,0xCCDB80,0xCCFFBF,0xCCDBBF,0xFFB680},p={"...a...","..bcbb.",".deffga","afhdeib","bjjklja",".jcmjl.","..nnmn.","...oo.."}},
+  ["Chou"]={c={0x66B640,0xB4B4B4,0x99B680,0x669240,0x666D40,0x99DB80,0x99B640,0xCCDBBF,0xF0F0F0,0xE1E1E1},p={"....abc.......","...bcdecafg...",".ghddchdcddc..",".cecijdbhjfdcg",".dafccdcbchcdc",".dbhghhchhdhaf","cdcdjhhhchjdga","ccddchhbcfhcd.",".ccfdccceccdd.","..cdhdcdjcdhd.","...dhcdjabjf..","......cfccd..."}},
+  ["Fruit du cactus"]={c={0xCC2400,0xCC2440,0xCCDB80,0xCC4940},p={"...aaa...","..abbba..","..acbba..",".abbbdba.",".abbbcda.",".abbbbba.",".abcbbba.","..abbba..","..abbca..","...aaa..."}},
+  ["Baies d'arbre à suif"]={c={0x99B640,0x669200,0x004940,0x1E1E1E,0x006D40,0x33B680,0x666D00,0x339240,0x0F0F0F,0x2D2D2D,0x339280,0x336D40,0x002400},p={"........abb...","....cddabb....","....efcdbaggg.",".ggdcecddggb..",".babdcchdgaabb","..gbddeccdddg.","..ccdiccjfkcd.","gdlfcimddcccj.","gdcccdcflced..","..jecicecd....","..gcddmcd.....","..abag........","...bg.........",".............."}},
+  ["Melon"]={c={0x99B640,0x666D40,0xCC9240,0xCCDB80,0x664940,0xCCB6BF,0xCCB680,0xCC9280},p={"........ab.",".......cde.","......fgcae",".....hhgcae","....hchhgae","...ffhgccae","..ggggccae.","baacgccaae.",".bbaaaaee..","...eeee...."}},
+  ["Manioc"]={c={0x3C3C3C,0x2D2D2D,0x664940,0x996D40},p={"......ab......",".....acca.....","....cddcab....","...adccaccaab.","..acdccddcacca",".cddaadcccddcb","accaacdcadccab","ca.cddaacdcab.","..accacddab...","..ca.acca.....",".....ca......."}},
+  ["Chou-fleur"]={c={0xCCDBBF,0xE1E1E1,0xCCDB80,0x336D40,0x66B640},p={".....abcc.dd..","....bcacabed..","..abcabacddad.","..bcacacbddddd",".bcabbcaaddedd",".acaacabcbdeed","dcaccacacadee.","dacabddcbddedd","ddcaadedaadddd","eddddddeddeed.",".ededdddeede..","..deeedddd....",".....dedd....."}},
+  ["Céleri"]={c={0x669240,0x334940,0x66B640,0x99DB40,0x99DB80,0xF0F0F0,0xCCDBBF},p={"............a.","...........ba.",".........abca.","........dbca..","......eeaabba.","....eeecaddcca","..effeceee....",".gffdcee......",".fedee........","ggff..........","..g..........."}},
+  ["Pois chiche"]={c={0xCCB680,0x999240,0xCC9280,0x996D40},p={"........ab....",".......bccd...","......accbd...","..ab..bcbcd...",".bccd..bbd....","accbd......ab.","bcbcd.....bccd",".bbd.....accbd",".....ab..bcbcd","....bccd..bbd.","...accbd......","...bcbcd......","....bbd......."}},
+  ["Piment"]={c={0x669240,0x666D40,0x992440,0x662400,0xCC2440,0x992400},p={"............aa","...........b..",".........caa..","........cccb..",".......deccd..","......fcccfd..",".....decccd...","....fccecd....","...dccccd.....","..cccccd......",".dccccd.......","ccccfd........","dccfd.........","dddd.........."}},
+  ["Grains de café"]={c={0x332400,0x330000,0x662400,0x696969},p={"...ab.........","..acdb........",".bccab.....ab.","acccbb....acdb","bcabb....bccab",".bbb....acccbb","........bcabb.",".....ab..bbb..","....acdb......","...bccab......","..acccbb......","..bcabb.......","...bbb........"}},
+  ["Maïs"]={c={0x664940,0x3C3C3C,0x332400,0x996D40,0x999240,0x664900,0xCC9280,0x996D00,0xCC9200,0xFFB600,0xFFDB40,0xFFDB00,0xFFDB80,0x994900},p={".......ab......","......ab...bc..",".....dbb..bbc..","....dab.bbac...","....eacbaabb...","....deaadfdb...","....dgedhdab...","...ihddhidea.cb","..ijjkiihfeaab.",".jljmjjihfgeba.","iljmjjihfcbda..","iiljjinfba.....","hiijhn.........",".fnf..........."}},
+  ["Coton"]={c={0xF0F0F0,0xB4B4B4,0x664900,0x332400},p={".......aaaaa.","......aaabaaa","......aaaaaaa","......aaaaaaa","......abaaaba","......caadaac",".aaaaa.cadac.","aaabaaa..d...","aaaaaaa..d...","aaaaaaa..d...","abaaaba......","caadaac......",".cadac.......","...d........."}},
+  ["Canneberges"]={c={0x99B640,0x669200,0x332400,0x662400,0xCC2440,0xCC6D40,0x992440,0x666D00,0x662440,0xCC4940,0x330000,0xCC6D80},p={"........abb...","....cdcabb....","....efgdbahhh.",".hhcgeicdhhb..",".babddejdhaabb","..hbddgjgcdkh.","..ggdkdddljgd.","hdelgkkddgeid.","hdgggkgledgi..","..dgdkggdd....","..hiddkgg.....","..abah........","...bh.........",".............."}},
+  ["Concombre"]={c={0x3C3C3C,0x336D00,0x666D40,0x669240,0x669200,0x336D40,0x66B600,0x334940,0x66B640,0x99B640,0x334900},p={"..........aaaa.","........aabbbba",".......acdecbba","......acdddfdca","....aafddbdgdca","...ahcdddiddcba",".aacedddjedckba","afdgiddggdhbba.","adgiddidbbffa..","acddiddbbaaa...","acddibcha......","addfcfha.......",".aaaaaa........"}},
+  ["Curry"]={c={0xFFDBBF,0xCC9280,0xCC6D40},p={".....a....","....ab....","ba..ab.aa.",".ca.b.acba","..babac..b","..caba....","..caaaaa..","...babc...","...ba.....","...bc.....","...b......","...c......"}},
+  ["Aubergine"]={c={0x336D00,0x669240,0x662480,0x6649BF,0x9949BF},p={".....a...","....aaa..","...ababa.","...bcbcb.","...cdddc.","..cddddc.",".cdedddc.","cdedddddc","cdedddddc","cdedddddc","cdedddddc","cdedddddc",".cdedddc.","..ccccc.."}},
+  ["Baies de sureau"]={c={0x669200,0x669240,0x662440,0x336D00,0xCC6D80,0x994980,0x1E1E1E,0x0F0F0F},p={"........aa....","........aab...","......ccdbdb..",".....ceccbdd.b","..cc.cccfdddbb",".ceccgcfghddd.",".cccfghhgccab.",".gcfgghhcecgab","gghgccghccgcbb","gggcecggggcg.b",".ggccgcgghgg..","....gc..gggg..",".........gg..."}},
+  ["Lin"]={c={0x6692BF,0x004980,0xCCDBBF,0xCCB680,0x669200,0x334900,0x004900,0x669240,0x336D00,0x1E1E1E},p={"......ab.",".....acdb","....ebdca",".abeffba.","acdbfgh..","bdcaghi..",".baghi...","..ghiab..",".fghacdb.","ifghbdca.","ighiiba..","fghigf...","jghigfg..",".gghg...."}},
+  ["Ail"]={c={0xF0F0F0,0xC3C3C3,0xA5A5A5,0xFFFFFF},p={".aa........",".aab.......","..ccc......","..ccccddd..","..ddbddddd.",".dddcddcbad",".aaacaaacba","aaacbaaacba","aabcbaaacbc",".abcbbaacbc",".abbcbcccc.","...ccccc..."}},
+  ["Cornichon géant"]={c={0x669240,0x666D40,0x99B680,0x66B640,0x66B680},p={".aaa..........","bcccaa........","bcccaa........","bccccca.......","bddccccaa.....","bddccccaa.....",".bbdccccca....","...bddcddeaa..","...bddcddeaa..","....bbdccccca.","......bddcccca","......bddcccca",".......bbdcccb",".........bbbb."}},
+  ["Gingembre"]={c={0x664940,0x666D40,0x996D40,0x999240,0xCCB680,0xFFDBBF,0xCC9280,0x3C3C3C,0xFFDB80,0x999280,0xCCDB80},p={".........abcbdca",".....accacefeegh","....aceiabfffeaa",".....aefaheffea.","......aeaadffgh.",".....abejacfeea.","aca.aeiffdeicca.","ciaacefffeec....","cicdaaeffea.....","adefbaaiigh.....",".aifjaaeedh.....",".aefkjeeaa......","..ageefea.......","...aadfea.......",".....aca........"}},
+  ["Raisin"]={c={0x332400,0x002400,0x336D00,0x004900,0x339200,0x660040,0x330000,0x664900,0xFFDBBF,0x994940,0x992440,0x660000,0xCC6D40},p={".......a......",".bbbb.aaabbbb.",".bcddaaaabccdb",".bdeffghcceddb","..bggijgbddbb.",".ggikllgfgb...","ggfkjfffjgg...","gjglfjimfg....",".gjgjfjlfg....",".gfikmfgg.....","gmgmjlggg.....","gfljlggg......",".ggggg........",".glfg.........","..gg.........."}},
+  ["Raisin blanc"]={c={0x332400,0x002400,0x336D00,0x004900,0x339200,0x666D00,0x669240,0x664900,0xFFFFBF,0xCCDB40,0x99B640,0x66B640,0x999240},p={".......a......",".bbbb.aaabbbb.",".bcddaaaabccdb",".bdeffghcceddb","..bggijgbddbb.",".agikllgfgb...","agfkjfmmjga...","ajglfjimma....",".ajgjfjlma....",".amikmfga.....","amgmjlgga.....","amljlgaa......",".aggaa........",".alma.........","..aa.........."}},
+  ["Airelles"]={c={0x669200,0x669240,0x332440,0x336D00,0x992480,0x662440,0x0F0F0F,0x000000},p={"........aa....","........aab...","......ccdbdb..",".....ceccbdd.b","..cc.cccfdddbb",".ceccgcfghddd.",".cccfghhgccab.",".gcfgghhcecgab","gghgccghccgcbb","gggcecggggcg.b",".ggccgcgghgg..","....gc..gggg..",".........gg..."}},
+  ["Jicama"]={c={0xCCB640,0x999240,0xCC9240},p={".....aa.....","....aaaa....","..abaaaaba..",".aaabaabaaa.","abaaaaaaabac","aabaaabbbaac","caabbaaaaacc",".ccaaaaaacc.","...cccccc..."}},
+  ["Baies de genièvre"]={c={0x669200,0x669240,0x336D80,0x336D00,0xCCDBFF,0x6692BF,0x334940,0x1E1E1E},p={"........aa....","........aab...","......ccdbdb..",".....ceccbdd.b","..cc.cccfdddbb",".ceccgcfghddd.",".cccfghhgccab.",".gcfgghhcecgab","gghgccghccgcbb","gggcecggggcg.b",".ggccgcgghgg..","....gc..gggg..",".........gg..."}},
+  ["Jute"]={c={0x99B680,0x669240,0x666D40},p={"....aab..","...abbca.","..abbcaa.","..bbcaa..",".abcaaac.",".bcaaacba",".bcaacba.","abcaacb..","acaaacb..","bcaacbc..","ccaacbc..","..cac...."}},
+  ["Chou frisé"]={c={0x339240,0x336D40,0x669240},p={".ab.......","accba.....","..bcab....",".babcba...","..acbcaa..","...bccb...","...aabca..","..aacacaab","..bbbcabb.",".bccabcaaa",".baacacaab","..baaacab.","....bbcb..","......bc..",".......bc."}},
+  ["Kénaf"]={c={0x339200,0x334900,0x336D00,0xC3C3C3,0xCCB680,0xE1E1E1,0x992440,0x002400},p={"...a......a..","...ba....ac..","...decb..cb..","..fggdcbcb..b",".aeggebbdebbc","bcadeabfggdc.",".bcababeggecb","...bcbhbdecb.","..bbbbbcbbb.."}},
+  ["Kiwi"]={c={0x999240,0x99DB40,0x000000,0xCCFFBF},p={"..aaaaa..",".abbbbba.","abcbcbcba","abbdddbba","abcdddcba","abbdddbba","abcbcbcba",".abbbbba.","..aaaaa.."}},
+  ["Chou-rave"]={c={0x99B680,0x99B640,0x669240,0x66B640,0xCCDBBF,0x666D40},p={".abaacb........","..abaacb.......","...abacb....aaa","....abca...aabc","aab..aad...abac","abca..ae..abaca","abaca..e..bcca.",".abbb..e..ccb..","..aae..e.e.....",".....eaece.....","....aeaeaec....","...caeaeaecf...","...caaaeaacf...","...faaaeaacf...","....ffacacf....","......fff......"}},
+  ["Poireau"]={c={0x99B640,0x336D00,0x99DB40,0x669200,0x339200,0x66B600,0x99DB00,0x99B600,0x787878,0x334900,0xCCDB40,0xE1E1E1,0xCCDB80,0xF0F0F0,0xCCDBBF,0x5A5A5A,0x99B680,0xCCB680},p={".........ab...","........cde...","........fbaagb",".......dbhfdeb","......iacfj...",".....ikkcj....","....ilmcb.....","...inoop......","..inlop.......",".inoop........","iolop.........","iqrp..........",".ip..........."}},
+  ["Lentilles"]={c={0x666D00,0x99B640,0x669200,0x999240,0x334900,0x669240,0x336D00,0x002400,0x99B680},p={".....aa.....","....abca....","...abbdba...","..abbbbdea..",".abdbbbdfgh.","abdibbbdcagh","adbbbdcgaech","hbafcabdacgh",".hcbccfacah.","..hhccgchh..","....hhhh...."}},
+  ["Laitue"]={c={0x336D00,0x669200,0x669240,0x66B600,0xCCDB80,0x66B640,0x339200,0x99B600,0xCCDBBF,0x99DB00,0x99B640,0xF0F0F0,0xCCDB40,0x99DB40,0x99DB80,0xCCFFBF,0x999240,0xE1E1E1,0xCC9240,0xFFFFFF,0xCCB680},p={"......aa.....","...aaabcaa...","..adccbcbba..",".adccefgcbba.",".abhcedbgbbca","ahbbhijdkihca","ahdcdijdkljha","ahcefemniejha","afekieninnhha",".ckeeopekeja.","..cklepeeeja.","...qerilirq..","....stttts...",".....uuuu...."}},
+  ["Millet"]={c={0xCCB680,0xFFDBBF,0xCCDBBF,0xCCB6BF,0x999240,0x996D40,0x332400,0x3C3C3C,0x664940,0x669240,0x99B640,0x669200,0x666D00},p={".a.","bcd","cba","bde","dfg","fgh","ghg",".i.",".j.",".k.",".e.",".l.",".m."}},
+  ["Mûres de mûrier"]={c={0x66B600,0x669200,0x336D00,0x662400,0xCC9280,0xCC2440,0x330000,0xCC4940},p={".aba........","...ba.aaa...","...abccaaa..",".ddccaacc...","defgcaaagcc.","dfgdgddcggcc",".gdgdfdgggcc",".ddgddggg...","defggggg....","dfgdggggg...",".gdgggdgg...","..gddggg....","..dhdg......","..ddgg......","...gg......."}},
+  ["Graines de moutarde"]={c={0xCC9200,0x999200,0xCCB640,0xFFB640,0x996D00,0xCCB600},p={"...ab........","..acde.......",".bccae.......","accfbe....ab.","bfabe....acde",".bbe....bccae",".......accfbe",".......bfabe.","...ab...bbe..","..acde.......",".bccae.......","accfbe.......","bfabe........",".bbe........."}},
+  ["Avoine"]={c={0xFFDBBF,0xCCDB80,0xCCDBBF,0x999240,0xCCB680},p={"..........abca..",".......ddddaabab",".....ddeeba....a","....dcaccacabac.","...deacba.....ab","..deacaababa...a",".deab......cab..",".debaca......ac.",".de.............","de..............","d...............","d...............","d...............","d..............."}},
+  ["Gombo"]={c={0x004900,0x66B600,0x339200,0x336D00,0x99DB80},p={".aaaabbbca.....","adeedabbbbcca..","aeaeeabbbbbccca","aeeaeacccccaaa.","adeedaccccaaa..",".aaaaaaaaaa...."}},
+  ["Oignon"]={c={0x666D40,0xCC9240,0xFFDB80,0xFFDBBF},p={".......a.a..","........a.a.",".........a.a",".........a.a","...bbbbbba.a","..bccccccba.",".bcddddddcb.","bcdddddddcb.","bcdddddddcb.","bcdddddddcb.","bcddddddccb.","bccddddccb..",".bccccccb...","..bbbbbb...."}},
+  ["Panais"]={c={0x336D40,0x339240,0xC3C3C3,0xB4B4B4,0xCCDBBF,0xE1E1E1,0xF0F0F0,0x99B680},p={"...a.......","..ba.......",".baacdd....","aaacefcd...","..cefdfc...","..dfdeged..","..decfefc..","...deccded.","....dcdefc.",".....decfc.","......ddcdd",".......hdcd",".........hh"}},
+  ["Cacahuète"]={c={0x996D40,0xCC9240,0xCCB680,0xFFDBBF,0x664900,0x996D00,0x664940,0x332400},p={"........abbb.",".......bcddae","......acbcafa","......bbbgaeg",".....babbfeea","..babcbabeeh.",".bbcccbbeee..","abcdbbabhe...","abcbbffe.....","abbfbafe.....","aabafeeh.....","affefee......",".efeee......."}},
+  ["Petits pois"]={c={0x336D00,0x669200,0x669240,0x334900,0x666D00},p={"............aa","...........a..",".........baa..","........bccd..",".......accca..","......ecccca..",".....acccca...","....bcccca....","...acccca.....","..bcccca......",".acccca.......","bcccca........","accca.........",".daa.........."}},
+  ["Ananas"]={c={0x99B640,0x669240,0x336D40,0x336D00,0x996D00,0xCC9240,0xCCB640,0x999200,0x996D40},p={"...a.......",".a.b.......","..b.c......","ab.cd......","..cddefg...","...dffhfg..","...fehfhfg.","...effhfhfg","...eieefefe","....effefee","....eeefefe",".....eeeeee","......eeee."}},
+  ["Quinoa"]={c={0x996D00,0x332400,0x666D00,0x664900,0x99B640,0x330000,0x1E1E1E,0x999240,0x662400,0x0F0F0F,0x666D40,0x334900,0x336D00,0x002400,0x004900},p={".a......b...","cad.e..bfg..","adaehhijgj..","dcdkhibijf..","cdchkbibfjc.","dcdkkibbjcll","mdmkkbbffblb",".m.kkbfbjlbb",".m.mkfbfnbbb",".m..mofmobbb",".m..o.o.l.b.",".o..l.m.o.o.","....o.m.n.n.","....m.m.m.m."}},
+  ["Radis"]={c={0x666D00,0x669200,0x662440,0x336D00,0x992440},p={"......aba.","..ccccdaba",".ceeeecdaa",".ceeecc.d.",".ceeccc...",".ccccc....","c.........",".cc......."}},
+  ["Framboises"]={c={0x99B640,0x669200,0x662440,0x992440,0xCC4940,0xCC6D80,0x994940,0x666D00,0x1E1E1E,0xCC4980,0x2D2D2D,0xCC9280},p={"........abb...","....cccabb....","...defgcbahhh.",".hhceedcchhb..",".babcddfchaabb","..hbccefgccch.","..fdciddcffdc.","hcjfgikccegdc.","hcgggcfljced..","..cedigedc....","..hdcckdd.....","..abahc.......","...bh.........",".............."}},
+  ["Rhubarbe"]={c={0x669240,0x662440,0x994940,0x66B640,0xCC9280,0xCC6D80,0xD2D2D2,0xCCB6BF},p={"............a.","...........ba.",".........cbda.","........ebfa..","......eeccbba.","....eeefceedda","..eggefeee....",".hggefee......",".geeee........","hhgg..........","..h..........."}},
+  ["Riz"]={c={0x666D40,0x999240,0xCCDB80,0xCCB680},p={".........aaaaa","......aaab....",".....abbb.....","....abcd......","...abcdc......","..adcd.d......","..acdc.c......",".abddc........",".abdcd........",".adc.c........","cacd.d........","dc.c.cd.......","dc.d..c.......","cd.c..dc......",".c.dc..d......",".dc.dc........"}},
+  ["Rutabaga"]={c={0x669240,0x339240,0x336D40,0x666D40,0x996D80,0xCC92BF,0x994980,0x662480,0xE1E1E1,0xCC6D80,0xCCB6BF,0x992480,0xF0F0F0,0xFFFFFF,0x996DBF,0xD2D2D2},p={"........aaa....",".......baca....",".......bcb.....",".......bc..aad.",".......cbbaada.",".......caacca..","..efgghcccbba..","..ijkglhcaaaaba",".miijeglaccccb.",".nnkgejll......",".mkmfggol......","mmnkpkkg.......","mmimki.........","m.............."}},
+  ["Seigle"]={c={0x999240,0x996D40,0xFFDB80,0xCCB680,0xCC9240,0xFFDBBF,0xCCDB80,0xCCB640,0x664900},p={"......a.b.a....","......acda.....","......acad.b...","......acd.ddab.",".....eddadfda..",".....edaefeb.e.",".....cadfeefceg",".....chabadbab.","....iiadadbd.aa","..baiiibbbdba..","bbddcii........",".becea.........",".eecb..........","..e.b.........."}},
+  ["Oignon vert"]={c={0x66B600,0x669200,0x99B640,0x334900,0x99B600,0x99DB40,0x336D00,0x787878,0xCCDB40,0xF0F0F0,0xCCDB80,0xCCDBBF,0xE1E1E1,0x5A5A5A,0x99B680,0xCCB680},p={"...........a.","..........abc",".........abca","........abcad",".......bcead.","......bcfad..",".....bcfag...","....bcfag....","....cfag.....","..hiifg......",".hjkfg.......","hlmln........","hopn.........",".hn.........."}},
+  ["Algue"]={c={0x336D40,0x669240,0x66B680,0x334940,0x339240},p={"......a.......",".....aba......",".....aba......","aa..abca...aa.","aba.acbcd.aba.","acbaacecedbca.","acceaeaecaaca.",".aceaacacedced",".dcacdcecedecd",".deaedeeedaeed","daaeaeeaaaeed.","dededcecdaea..","daaadcdcdecd..",".daadededaed..","..ddadadaed...","....dddddd...."}},
+  ["Graines de sésame"]={c={0xCCDBBF,0xF0F0F0,0xE1E1E1,0xB4B4B4},p={".aa.........",".aba..aa.aa.",".cba.acaaaad","..aa.abcaaad",".....abcadd.","..aa.abca...",".aba..aa..a.","abbaaa...aba","abcaaad.abca",".aaaaad.aca.","...acad.aa..","...aaad.....","....dd......"}},
+  ["Sisal"]={c={0x334900,0x666D40,0x669240,0x99B640,0x99DB80,0xCCDB80,0x999240},p={"...........aaaa",".........aababa",".......aaacaaa.","......abababaa.",".....abbcaaaa..","....abbcbbba...","...abcdccba....","...acbcdbba....","..adedddca.....",".acdddecca.....",".adefeddba.....","affeedfea......","agdffeeda......",".addeffea......","..aadddfa......","....aaaa......."}},
+  ["Soja"]={c={0x669240,0x666D40,0x99B680,0x66B640,0x336D40},p={".........aba","........acde","........acde","......aaddae",".....acdcae.","....accdae..","...acddae...","...addde....",".aaccde.....","accdde......","eddde.......",".eee........"}},
+  ["Herbe aromatique"]={c={0x336D40,0x2D2D2D,0x334940,0x339240,0x669240,0x66B640},p={"............ab",".....ccac..ac.","...cddabdacdb.","..cdeacabbbc..","..cfabbdb.cba.",".cdabfeacbb.c.",".cabfdacbacbb.","cdceccbbecbc..","cdacb.cecbdb..","cac..cfbceab..","cc..baeaebb...","c...ceabbc....","...cccb......."}},
+  ["Épinard"]={c={0x336D00,0x669200,0x669240,0x66B640,0x339200,0x66B600,0x99B640},p={"...aa...","..abca..",".acbcba.",".abdecba","acbfbeba","addbddca","acdbdbfa",".afcbdca",".adbdfga","..acbda.","...ada..","....a...","....a..."}},
+  ["Fraise"]={c={0x669200,0x669240,0x336D40,0x66B640,0x334900,0x004900,0x339200,0x006D00,0x336D00,0x990000,0xCC0000,0x002400,0x660000,0x992400,0xFF4940,0x1E1E1E,0xCC2400},p={"....a..bc.da.","....efgh.cie.",".....edfadf..","...jkjjjllif.","..jjkkjkmfgie",".jkkkkkkjjhl.",".nkkokkjjjfha",".nkojjmmmmpl.","jjoqkkjmmm...","jojkmjmjmm...","jjkjjmjmm....","jkmjmm.m.....",".jmmmm......."}},
+  ["Patate douce"]={c={0x662400,0x994900,0x994940,0x996D40,0x332400,0x664900},p={"...............","..........aaaa.","......aaaabbcde","....aafbbbcdde.","...abbbcabbcbe.","..abbbddbbbbfe.","..abbddcbbbaae.",".afbadbbbbaaae.",".abcdabbaaaae..",".afbbbaaaaee...",".abbbaaaae.....","..eeeeeee......","..............."}},
+  ["Taro"]={c={0x3C3C3C,0x664940,0x996D40,0x2D2D2D,0x994940,0xCC9240,0x332400},p={"...abaaa..","..abbcbbd.",".abcebebad",".bebcebabd",".abfbaadag","abfbebadgg","acbeaadagg","abbabdagg.","aeabaggg..",".addgg...."}},
+  ["Feuille de thé"]={c={0x336D00,0x669200,0x99B640,0x666D00},p={"...a....","...aa...","..abba..",".acbdba.","abbcdcba","acbbdbca","abcbdcba","abbdbbba","abbdcbba",".acdbca.","..abba..","...aa..."}},
+  ["Tomatille"]={c={0x66B640,0x99B680,0x669200,0x696969,0xCCDB00,0xCCDB80,0x666D40,0x999280},p={"...aaa......","....bccb....","..bbbdcbbb..",".bbbdeedbbb.","bbbdefffdbbb","bbdeefffegbb","bbgeeeeeegbh","hbgeeeeeegbh","hhgbbbeebghh",".hghhhbbhgh.","...hhhhhgh.."}},
+  ["Tomate"]={c={0x662400,0xCC2440,0xCC4940,0x992400,0x992440,0xCC9280,0xCC6D80,0x996D00,0x999200,0x669200,0x666D00,0x336D00,0x339200,0xCC6D40,0x66B600,0x332400},p={"....abcd....","..aeccfgb...",".abhddiide..",".edejjkaded.","aedklmjecnbd","adbkkdooeccd","dbchdedhdebd","adedcneadedd","pdddcgbaadda",".aaadcdaada.","..aaaddaaa..","...paaaap...","....paap....","............"}},
+  ["Navet"]={c={0x336D40,0x66B640,0x006D00,0x339240,0x669240,0x99DB40,0x669200,0x004900,0x334900,0x332400,0x339200,0xA5A5A5,0x336D00,0x99B680,0xCCB680,0xB4B4B4,0xCCDBBF,0xE1E1E1,0xF0F0F0,0xC3C3C3,0x999280,0x969696},p={".....a.....","aaa.aba.cad","cefcfbgcbfc","hgbabgaigdj",".aaigkcaai.",".llmiaimln.","opqrimdqrql","pqsrtlrrqtu","pqsrrrrqppv",".pqsrqqtpn.","..ltrqppu..","...pqtpn...","....upv....",".....u....."}},
+  ["Châtaigne d'eau"]={c={0x664940,0x996D40,0x2D2D2D,0xCC9280},p={"....aa.....","...babac...","..bbbbbac..",".bbbbdbbac.",".bbdbbdbba.","abddbdbbdac","abbdbddbbac","cbbbbbdbbcc",".abbbbbbac.",".ccababaac.","...ccccc..."}},
+  ["Champignon de Paris"]={c={0xC3C3C3,0xCCDBBF,0xD2D2D2,0xB4B4B4,0xE1E1E1,0x99B680,0x696969,0x787878,0xA5A5A5,0xCCB6BF},p={"..abccc..",".daabbec.","ddddaabbc","ddfffffab","dffghhffa",".dihcjda.","...ijc...","..hiicj.."}},
+  ["Courge musquée"]={c={0x999240,0x99B640,0xCCB680},p={"....aa...","...abba..","..abbbba.","..abbbba.","..abbbba.",".abcbbba.","abcbbbbba","abcbbbbba","abcbbbbba","abcbbbbba","abcbbbbba",".abcbbba.","..aaaaa.."}},
+  ["Courgette"]={c={0x3C3C3C,0x999200,0x666D40,0x336D40,0x334900,0x99B600,0x336D00,0x66B640,0x669240,0x334940,0x66B600,0x669200,0x99B640},p={"............aabc","..........aadefb",".........aghiija",".......aaiihiica","......agihiiiiia","....aaikkiiiiaa.","...acilmiiiia...",".aaciiiiiica....",".acikiiiiia.....",".acidiiiaa......",".aggclia........",".agggga.........","..aaaa.........."}},
+}
+-- nom français de la plante, à partir du nom de la graine (ou tel quel s'il est inconnu)
+function G.nom(s)
+  if type(s) ~= "string" then return s end
+  local b = s:gsub(" Seeds$", ""):gsub(" Seed$", ""):gsub(" Spores$", ""):gsub(" Spore$", "")
+  return NOMS[b:lower()] or s
+end
+return G
+--@@FIN
+--@@FICHIER /usr/lib/misterart_reservoir.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Réservoir d'eau AgriCraft : lecture par la Carte de débogueur et commande de la pompe Mekanism.
+local component = require("component")
+local computer = require("computer")
+local serialization = require("serialization")
+
+local CHEMIN = "/etc/reservoir.cfg"
+local PAR_BLOC = 16000                -- capacité d'un bloc de réservoir (mB)
+local M = {auto=true, marche=false, pompe=false}
+
+local function charger()
+  local c = {blocs={}, bas=10, haut=100}
+  local f = io.open(CHEMIN, "r")
+  if f then
+    local ok, t = pcall(serialization.unserialize, f:read("*a"))
+    f:close()
+    if ok and type(t) == "table" then
+      for k,v in pairs(t) do if type(v) == type(c[k]) then c[k] = v end end
+    end
+  end
+  return c
+end
+M.cfg = charger()
+function M.enregistrer()
+  local f = io.open(CHEMIN, "w")
+  if not f then return false end
+  f:write(serialization.serialize(M.cfg)) f:close()
+  return true
+end
+
+function M.carte() return component.isAvailable("debug") end
+function M.configure() return #M.cfg.blocs > 0 end
+
+local function monde() return component.debug.getWorld() end
+-- contenu d'un bloc, ou nil si ce n'est pas un bloc de réservoir
+local function eauDe(w, x, y, z)
+  local ok, n = pcall(w.getTileNBT, x, y, z)
+  if not ok or type(n) ~= "table" or type(n.value) ~= "table" then return nil end
+  local v = n.value.agri_fluid_amount
+  if v == nil then return nil end
+  return tonumber(type(v) == "table" and v.value or v) or 0
+end
+
+-- recherche : autour du joueur, puis de bloc en bloc sur tout le réservoir
+function M.chercher(joueur, suivi)
+  if not M.carte() then return false, "Carte de débogueur absente." end
+  local d, w = component.debug, monde()
+  if not joueur or joueur == "" then joueur = d.getPlayers()[1] end
+  local ok, x0, y0, z0 = pcall(function() return d.getPlayer(joueur).getPosition() end)
+  if not ok or not x0 then return false, "Joueur introuvable." end
+  x0, y0, z0 = math.floor(x0), math.floor(y0), math.floor(z0)
+  local depart, essais = nil, 0
+  for _,dy in ipairs({2, 1, 3, 0, 4, -1, 5, -2}) do
+    for dx=-3,3 do
+      for dz=-3,3 do
+        essais = essais + 1
+        if essais % 5 == 0 then suivi("Recherche du réservoir…", essais, 392) end
+        if eauDe(w, x0+dx, y0+dy, z0+dz) then depart = {x0+dx, y0+dy, z0+dz} break end
+      end
+      if depart then break end
+    end
+    if depart then break end
+  end
+  if not depart then return false, "Aucun réservoir près de toi. Approche-toi et recommence." end
+  local blocs, vus, file = {depart}, {[table.concat(depart, ",")]=true}, {depart}
+  local i = 1
+  while file[i] and #blocs < 600 do
+    local p = file[i]
+    i = i + 1
+    for _,v in ipairs({{1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}}) do
+      local q = {p[1]+v[1], p[2]+v[2], p[3]+v[3]}
+      local cle = table.concat(q, ",")
+      if not vus[cle] then
+        vus[cle] = true
+        essais = essais + 1
+        if essais % 5 == 0 then suivi("Mesure du réservoir… "..#blocs.." blocs", nil, nil) end
+        if eauDe(w, q[1], q[2], q[3]) then blocs[#blocs+1] = q file[#file+1] = q end
+      end
+    end
+  end
+  M.cfg.blocs = blocs
+  M.enregistrer()
+  M.etat, M.cycle = nil, nil
+  return true, #blocs
+end
+
+-- lecture en arrière-plan, quelques blocs à la fois (la carte est lente)
+function M.avancer(n)
+  if not M.carte() or not M.configure() then M.etat = nil return end
+  local w = monde()
+  local c = M.cycle or {i=0, total=0, vus=0, etages={}}
+  M.cycle = c
+  for _=1,n do
+    c.i = c.i + 1
+    local p = M.cfg.blocs[c.i]
+    if not p then break end
+    local q = eauDe(w, p[1], p[2], p[3])
+    if q then c.total, c.vus, c.etages[p[2]] = c.total + q, c.vus + 1, true end
+  end
+  if c.i >= #M.cfg.blocs then
+    local etages = 0
+    for _ in pairs(c.etages) do etages = etages + 1 end
+    if c.vus > 0 then
+      local max = c.vus*PAR_BLOC
+      M.etat = {mb=c.total, max=max, blocs=c.vus, etages=etages, pct=math.max(0, math.min(100, 100*c.total/max)), t=computer.uptime()}
+    else M.etat = nil end
+    M.cycle = nil
+  end
+end
+
+---------------------------------------------------------------- la pompe
+local envoye, face
+local function sortie(on)
+  if not component.isAvailable("redstone") then return end
+  local f = require("misterart_reglages").lire().faces.pompe or 3
+  if face and face ~= f then pcall(component.redstone.setOutput, face, 0) envoye = nil end
+  face = f
+  if envoye ~= on then
+    if pcall(component.redstone.setOutput, f, on and 15 or 0) then envoye = on end
+  end
+end
+function M.regler()
+  if not M.configure() then return end
+  local e = M.etat
+  if not e then M.pompe = false                      -- sans mesure, on coupe
+  elseif M.auto then
+    if e.pct < M.cfg.bas then M.pompe = true
+    elseif e.pct >= M.cfg.haut - 0.5 then M.pompe = false end
+  else M.pompe = M.marche end
+  sortie(M.pompe)
+end
+function M.manuel(on) M.auto, M.marche = false, on M.regler() end
+function M.automatique() M.auto = not M.auto M.marche = M.pompe M.regler() end
+function M.seuil(cle, d)
+  local v = M.cfg[cle] + d
+  if cle == "bas" then v = math.max(5, math.min(M.cfg.haut - 5, v)) else v = math.max(M.cfg.bas + 5, math.min(100, v)) end
+  M.cfg[cle] = v
+  M.enregistrer()
+  M.regler()
+end
+function M.couper() M.pompe = false envoye = nil sortie(false) envoye = nil end
+
+return M
+--@@FIN
+--@@FICHIER /usr/lib/misterart_ecrans.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Les écrans en plus : chacun affiche ce qu'on a choisi dans Paramètres → Écrans.
+local component = require("component")
+local computer = require("computer")
+local unicode = require("unicode")
+local S = require("misterart_reglages")
+
+local M = {}
+M.CHOIX = {{"", "Non utilisé"}, {"reservoir", "Réservoir eau"}, {"labo", "Laboratoire (graine analysée)"},
+  {"lumieres", "Lumières (allumées / éteintes)"}, {"heure", "Heure"}, {"rien", "Rien (écran noir)"}}
+
+-- l'écran principal est celui sur lequel travaille la carte graphique
+function M.autres()
+  local principal, t = component.gpu.getScreen(), {}
+  for a in component.list("screen") do if a ~= principal then t[#t+1] = a end end
+  table.sort(t)
+  return t
+end
+
+local signatures, jusqua = {}, {}
+
+---------------------------------------------------------------- dessin
+local gpu, W, H
+local function fond(c) gpu.setBackground(c) end
+local function bloc(x, y, w, h, c) fond(c) gpu.fill(x, y, w, h, " ") end
+local function txt(x, y, s, fg, bg) gpu.setForeground(fg) gpu.setBackground(bg or 0x000000) gpu.set(x, y, s) end
+local function centre(y, s, fg, bg) txt(math.max(1, (W - unicode.len(s))//2 + 1), y, unicode.sub(s, 1, W), fg, bg) end
+local POLICE = {["0"]="111101101101111", ["1"]="010110010010111", ["2"]="111001111100111", ["3"]="111001111001111",
+  ["4"]="101101111001001", ["5"]="111100111001111", ["6"]="111100111101111", ["7"]="111001010010010",
+  ["8"]="111101111101111", ["9"]="111101111001111", ["%"]="101001010100101", [":"]="000010000010000", ["-"]="000000111000000"}
+-- gros chiffres, centrés sur la ligne ; « fonds » donne la couleur derrière chaque ligne
+local function gros(y, s, fg, fonds)
+  local x = (W - (#s*8 - 2))//2 + 1
+  for i=1,#s do
+    local g = POLICE[s:sub(i,i)]
+    if g then
+      for l=0,4 do
+        for c=0,2 do
+          if g:sub(l*3+c+1, l*3+c+1) == "1" then bloc(x + (i-1)*8 + c*2, y+l, 2, 1, fg) end
+        end
+      end
+    end
+  end
+end
+local function titre(s)
+  bloc(1, 1, W, 3, 0x0F2440)
+  centre(2, s, 0x99FFFF, 0x0F2440)
+end
+
+local VUES = {}
+VUES.reservoir = function()
+  local R = require("misterart_reservoir")
+  local e = R.etat
+  local pct = e and math.floor(e.pct + 0.5)
+  local sig = table.concat({tostring(pct), tostring(R.pompe), tostring(R.auto), tostring(R.configure())}, ";")
+  return sig, function()
+    titre("R É S E R V O I R   E A U")
+    local cw = math.min(W-6, 44)
+    local cx, cy, ch = (W-cw)//2 + 1, 5, H - 9
+    bloc(cx, cy, cw, ch, 0x787878)
+    local ix, iy, iw, ih = cx+2, cy+1, cw-4, ch-2
+    bloc(ix, iy, iw, ih, 0x0F0F2D)
+    local n = pct and math.floor(ih*e.pct/100 + 0.5) or 0
+    if n > 0 then bloc(ix, iy+ih-n, iw, n, 0x006DFF) end
+    local ys = iy + ih - 1 - math.floor(ih*R.cfg.bas/100)
+    gpu.setForeground(0xFF4940) gpu.setBackground(ys >= iy+ih-n and 0x006DFF or 0x0F0F2D)
+    gpu.set(ix, ys, string.rep("─", iw))
+    gros(iy + math.max(1, ih//4 - 2), pct and (pct.."%") or "--", 0xFFFFFF)
+    fond(0x000000)
+    if not R.configure() then centre(H-2, "Réservoir pas encore cherché", 0xFFB600)
+    elseif not pct then centre(H-2, "Lecture du réservoir…", 0xC3C3C3)
+    else
+      centre(H-2, (R.pompe and "● Pompe en marche" or "● Pompe à l'arrêt")..(R.auto and " (AUTO)" or " (manuel)"),
+        R.pompe and 0x00FF80 or 0xC3C3C3)
+      centre(H-1, pct < 5 and "ALERTE : le réservoir se vide !" or R.pompe and "Le niveau remonte" or "Niveau normal",
+        pct < 5 and 0xFF4940 or 0x969696)
+    end
+  end
+end
+VUES.labo = function()
+  local G = require("misterart_graines")
+  local reseau = package.loaded.misterart_reseau
+  local nom, stats, etat = nil, nil, "Aucune graine"
+  local direct = reseau and reseau.labo
+  local function lire(m)
+    if not component.isAvailable("agricraft_peripheral") then return nil end
+    local ok, a, b, c = pcall(component.agricraft_peripheral[m])
+    if ok then return a, b, c end
+  end
+  if direct and direct.seed then nom, stats, etat = direct.seed, direct.stats, direct.state == "analyse" and "Analyse en cours…" or "Graine déposée"
+  else
+    local s = lire("getSpecimen")
+    if type(s) == "string" and s ~= "" and s ~= "Air" and not s:find("air.name", 1, true) then
+      nom, etat = s, "Graine déposée"
+      if lire("isAnalyzed") then local g, r, f = lire("getSpecimenStats") stats = {tonumber(g) or 0, tonumber(r) or 0, tonumber(f) or 0} end
+    end
+  end
+  if nom then nom = G.nom(nom) end
+  if stats then etat = "Analyse terminée" end
+  local sig = table.concat({tostring(nom), etat, stats and table.concat(stats, ",") or ""}, ";")
+  return sig, function()
+    titre("L A B O R A T O I R E")
+    centre(H//2 - 5, etat, 0x66FF40)
+    centre(H//2 - 2, nom or "—", 0xFFFFFF)
+    if stats then
+      for i,v in ipairs({{"Croissance", 0x009240}, {"Gain", 0xFFB600}, {"Force", 0xFF4940}}) do
+        local y = H//2 - 1 + i*2
+        local x = math.max(1, (W-32)//2)
+        txt(x, y, v[1], 0xC3C3C3)
+        for k=1,10 do bloc(x + 11 + (k-1)*2, y, 1, 1, k <= stats[i] and v[2] or 0x2D2D2D) end
+      end
+    end
+  end
+end
+VUES.lumieres = function()
+  local serialization = require("serialization")
+  local function compte(chemin, defaut)
+    local f = io.open(chemin, "r")
+    if not f then return nil end
+    local ok, t = pcall(serialization.unserialize, f:read("*a"))
+    f:close()
+    if not ok or type(t) ~= "table" or type(t.on) ~= "table" then return nil end
+    local n = 0
+    for i=1,16 do if t.on[i] == true then n = n + 1 end end
+    return n
+  end
+  local a, b = compte("/etc/base.cfg"), compte("/etc/arc.cfg")
+  return tostring(a)..";"..tostring(b), function()
+    titre("L U M I È R E S")
+    for i,v in ipairs({{"Pièces allumées", a}, {"Lampes arc allumées", b}}) do
+      local y = 5 + (i-1)*((H-5)//2)
+      centre(y, v[1], 0xC3C3C3)
+      gros(y+2, v[2] and tostring(v[2]) or "--", 0xFFDB00)
+    end
+  end
+end
+VUES.heure = function()
+  local h = os.date("%H:%M")
+  return h, function()
+    titre("H E U R E   D U   J E U")
+    gros(H//2 - 1, h, 0x00FF80)
+  end
+end
+VUES.rien = function() return "rien", function() end end
+
+---------------------------------------------------------------- affichage
+-- travaille sur un autre écran, puis revient sur le principal
+local function surEcran(adresse, dessin)
+  gpu = component.gpu
+  local principal = gpu.getScreen()
+  if adresse == principal then return end
+  local tampon = gpu.getActiveBuffer and gpu.getActiveBuffer() or 0
+  if tampon ~= 0 then gpu.setActiveBuffer(0) end
+  local fg, fp = gpu.getForeground()
+  local bg, bp = gpu.getBackground()
+  if gpu.bind(adresse, false) then
+    pcall(function()
+      pcall(component.invoke, adresse, "turnOn")
+      local mw, mh = gpu.maxResolution()
+      local ok, aw, ah = pcall(component.invoke, adresse, "getAspectRatio")
+      if not ok or not aw or not ah then aw, ah = 1, 1 end
+      H = math.min(24, mh)
+      W = math.max(48, math.min(mw, math.floor(2*H*aw/ah + 0.5)))
+      local cw, ch = gpu.getResolution()
+      if cw ~= W or ch ~= H then gpu.setResolution(W, H) end
+      bloc(1, 1, W, H, 0x000000)
+      dessin()
+    end)
+    gpu.bind(principal, false)
+  end
+  gpu.setForeground(fg, fp) gpu.setBackground(bg, bp)
+  if tampon ~= 0 then gpu.setActiveBuffer(tampon) end
+end
+
+function M.effacer(adresse)
+  signatures[adresse] = nil
+  surEcran(adresse, function() end)
+end
+
+function M.montrer(adresse, numero)
+  signatures[adresse], jusqua[adresse] = nil, computer.uptime() + 5
+  surEcran(adresse, function()
+    gros(H//2 - 2, tostring(numero), 0x00FF80)
+    centre(H-2, "ÉCRAN "..numero, 0xFFFFFF)
+  end)
+end
+
+function M.rafraichir()
+  local choix = S.lire().ecrans
+  if not next(choix) then return end
+  local V = package.loaded.misterart_securite
+  if V and V.mode == "arret" then return end
+  for _,a in ipairs(M.autres()) do
+    local vue = VUES[choix[a]]
+    if vue and computer.uptime() >= (jusqua[a] or 0) then
+      local ok, sig, dessin = pcall(vue)
+      if ok and signatures[a] ~= choix[a].."|"..sig then
+        signatures[a] = choix[a].."|"..sig
+        surEcran(a, dessin)
+      end
+    end
+  end
+end
+
+return M
+--@@FIN
 --@@FICHIER /usr/lib/misterart_reglages.lua
 -- Misterart OS : créé par LeMisterart et IA Claude
 -- Réglages communs de Misterart OS
@@ -274,7 +835,8 @@ local CHEMIN = "/etc/misterart.cfg"
 local S = {}
 S.defaut = function()
   return {base="MA BASE", taille=2, jeu=true, reel=true, batterie=true, decalage=1, fond=1, barre=2, cadre=1,
-    pc="", seuil=10, veille=5, anim="E", son=true, bip=true, avant=3, detecteur=true, installees={}, faces={eclairage=2, arc=5, alerte=1, compresseur=4}}
+    pc="", seuil=10, veille=5, anim="E", son=true, bip=true, avant=3, detecteur=true, installees={}, ecrans={}, principal="",
+    faces={eclairage=2, arc=5, alerte=1, compresseur=4, pompe=3}}
 end
 function S.lire()
   local cfg = S.defaut()
@@ -312,6 +874,8 @@ local L = require("misterart_lib")
 local unicode = require("unicode")
 local P = {["a"]=0x0F0F0F, ["b"]=0xE1E1E1, ["c"]=0xFF9100, ["d"]=0xA5A5A5, ["e"]=0x0048BF, ["f"]=0x3391FF, ["g"]=0xCCFFFF, ["h"]=0xFFDA00, ["i"]=0xFFFFBF, ["j"]=0xCC6D00, ["k"]=0xC3C3C3, ["l"]=0x787878, ["m"]=0x4B4B4B, ["n"]=0x878787, ["o"]=0xD2D2D2, ["p"]=0xFFFF7F, ["q"]=0x5A5A5A, ["r"]=0xFFFFFF, ["s"]=0x696969, ["t"]=0xF0F0F0, ["u"]=0x99B6BF, ["v"]=0xCCDAFF, ["w"]=0xCCFFBF, ["x"]=0x33B63F, ["y"]=0x99FFBF, ["z"]=0xCC0000, ["A"]=0xCC483F, ["B"]=0x969696, ["C"]=0xFF917F, ["D"]=0xFFB600, ["E"]=0xB4B4B4}
 local D = {
+reservoir={"........................","...aaaaaaaaaaaaaaaaaa...","...aaaaaaaaaaaaaaaaaa...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...agggggggggggggggga...","...affffffffffffffffa...","...affffffffffffffffa...","...affffffffffffffffa...","...affffffffffffffffa...","...affffffffffffffffa...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aeeeeeeeeeeeeeeeea...","...aaaaaaaaaaaaaaaaaa...","........................","........................"},
+ecrans={"........................","........................",".aaaaaaaaaaaaaaaa.......",".akkkkkkkkkkkkkka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffffffffffka.......",".akffffaaaaaaaaaaaaaaaa.",".akffffakkkkkkkkkkkkkka.",".akffffakeeeeeeeeeeeeka.",".akkkkkakeeeeeeeeeeeeka.",".aaaaaaakeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akeeeeeeeeeeeeka.",".......akkkkkkkkkkkkkka.",".......aaaaaaaaaaaaaaaa.",".............aaaa.......",".............aaaa.......","........................"},
 e2pz={"......aaaaaaaaaaa.......",".....aacccccccccaa......","....accacccccccacca.....","...acccacccccccaccca....","..acccccaaaaaaaccccca...",".acccccaacccccaaccccca..","aaccccaccacccaccaccccaa.","acaacacccaaaaacccacaaca.","acccaaccacacacaccaaccca.","acccacaaccaaaccaacaccca.","acccaccaaaazzaaaccaccca.","acccaccacazzzzaaccaccca.","acccaccaaazzzzaaccaccca.","acccacaaccazzacaacaccca.","acccaaccacaaacaccaaccca.","acaacacccaaaaacccacaaca.","aaccccaccacccaccaccccaa.",".acccccaacccccaaccccca..","..acccccaaaaaaaccccca...","...acccacccccccaccca....","....accacccccccacca.....",".....aacccccccccaa......","......aaaaaaaaaaa.......","........................"},
 rapport={"........................","........aaaaaaaa........","........alllllla........","....aaaaallllllaaaaa....","....aDDDaaaaaaaaDDDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrreeeeeeeerrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrzzzzzzzzrrDa....","....aDrrrrrrrrrrrrDa....","....aDrrrrrrrrrrrrDa....","....aDrraaaaaaaarrDa....","....aDrrrrrrrrrrrrDa....","....aDDDDDDDDDDDDDDa....","....aaaaaaaaaaaaaaaa...."},
 central={"........................","...aaaaaaaaaaaaaaaaaa...","...akkkkkkkkkkkkkkkka...","...akkkkkkkkkkkkkkkka...","...akkaaaaaaaaaaaakka...","...akkaeeeeeeeeeeakka...","...akkaegggeeeeeeakka...","...akkaeeeeeeeeeeakka...","...akkaeeeeeeeeeeakka...","...akkaeeeeeeeeeeakka...","...akkaaaaaaaaaaaakka...","...akkkkkkkkkkkkkkkka...","...akkkkkkkkkkkkkkkka...","...aaaaaaaaaaaaaaaaaa...","...........aa...........","...........aa...........","...........aa...........","...aaaaaaaaaaaaaaaaaa...","...aa......aa......aa...",".aaaaaa..aaaaaa..aaaaaa.",".affffa..affffa..affffa.",".affffa..affffa..affffa.",".affffa..affffa..affffa.",".aaaaaa..aaaaaa..aaaaaa."},
@@ -2434,7 +2998,7 @@ local function logo()
     end
     txt(x, r[2], table.concat(s), l.PAL[r[3]], r[4] == 0 and NOIR or l.PAL[r[4]])
   end
-  centre(0, 160, 32, espace("MISTERART OS").."     v1.0", BL, NOIR)
+  centre(0, 160, 32, espace("MISTERART OS").."     v1.1", BL, NOIR)
   centre(0, 160, 34, "système d'exploitation pour quelques mods", VERT, NOIR)
 end
 local function ecranAllume()                       -- « turnOn » est lent : seulement si l'écran est éteint
@@ -3630,6 +4194,10 @@ local function etatLabo()
     end
   end
   local t = {actions={}, valeurs={}, labo={records=records()}}
+  local eau
+  local Res = package.loaded.misterart_reservoir
+  if Res and Res.configure() and Res.etat then eau = {pct=math.floor(Res.etat.pct + 0.5), pompe=Res.pompe, auto=Res.auto} end
+  t.eau = eau
   if graine then t.labo.graine = nomPlante(graine) end
   if etatApp == "analyse" then
     t.etat, t.niveau, t.info = "Analyse "..(pct or 0).." %", "arret", t.labo.graine
@@ -3639,6 +4207,7 @@ local function etatLabo()
   elseif etatApp == "echec" then t.etat, t.niveau, t.info = "Analyse ratée", "alerte", "Retirer puis remettre la graine"
   elseif etatApp == "graine" then t.etat, t.niveau, t.info = "Graine déposée", "arret", "Ouvrir l'appli Laboratoire"
   else t.etat, t.niveau, t.info = "En attente", "eteint", "Aucune graine" end
+  if eau and eau.pct < 5 then t.niveau, t.info = "alerte", "ALERTE : le réservoir se vide !" end
   return t
 end
 
@@ -3651,7 +4220,9 @@ local MACHINES = {
   arc = lampes(ARC),
   labo = {composant="agricraft_peripheral", etat=etatLabo, commander=function() end},
   compresseur = {etat=etatComp, commander=commanderComp, presente=presenteComp},
-  hub = {composant="zpmhub", etat=etatHub, commander=commanderHub},
+  -- seul l'ordinateur qui LIT le hub (Carte de débogueur) l'annonce au central
+  hub = {etat=etatHub, commander=commanderHub,
+    presente=function() return component.isAvailable("zpmhub") and component.isAvailable("debug") and require("misterart_e2pz").trouve() end},
 }
 
 local function presente(m)
@@ -3695,6 +4266,17 @@ local function recevoir(_, _, emetteur, port, _, marque, genre, id, action)
     if LAMPES[id] and type(action) == "string" and presente(MACHINES[id]) then pcall(fusionner, id, action, emetteur) end
     return
   end
+  if genre == "e2pzdemande" then        -- un autre ordinateur veut les chiffres du hub
+    if component.isAvailable("debug") then
+      local e = require("misterart_e2pz").lire()
+      if e and e.local_ then pcall(component.modem.send, emetteur, PORT, MARQUE, "e2pzdonnees", serialization.serialize(e)) end
+    end
+    return
+  end
+  if genre == "e2pzdonnees" then
+    if type(id) == "string" then require("misterart_e2pz").recu(id) end
+    return
+  end
   if genre ~= "ordre" then return end
   local m = MACHINES[id]
   if m and presente(m) then
@@ -3733,7 +4315,35 @@ function R.annoncerMaj(central, statut)
   pcall(component.modem.send, central, PORT, MARQUE, "majetat", serialization.serialize(mesMachines()), statut)
 end
 
-function R.couper() pcall(couperComp) end
+-- réservoir d'eau, pompe et écrans en plus
+local function reservoir()
+  if not component.isAvailable("debug") then return nil end
+  local M = require("misterart_reservoir")
+  return M.configure() and M or nil
+end
+local tourEcrans = 0
+local function fond()
+  pcall(function()
+    local M = reservoir()
+    if M then M.avancer(3) M.regler() end
+  end)
+  pcall(function()
+    if component.isAvailable("debug") and component.isAvailable("zpmhub") then require("misterart_e2pz").chercher(6) end
+  end)
+  tourEcrans = tourEcrans + 1
+  if tourEcrans % 4 == 0 then
+    pcall(function()
+      if next(require("misterart_reglages").lire().ecrans) then require("misterart_ecrans").rafraichir() end
+    end)
+  end
+end
+local function couperPompe()
+  local M = package.loaded.misterart_reservoir
+  if M and M.configure() then pcall(M.couper) end
+end
+
+local minuterieFond
+function R.couper() pcall(couperComp) pcall(couperPompe) end
 
 -- démarre dès qu'il y a une carte réseau : la machine peut être installée ensuite
 local listeEnvoyee = -100
@@ -3744,6 +4354,10 @@ local function rappelerListes()
 end
 
 function R.demarrer()
+  if not minuterieFond then                  -- même sans carte réseau
+    minuterieFond = event.timer(0.5, fond, math.huge)
+    event.listen("shutdown", couperPompe)
+  end
   if minuterie or not component.isAvailable("modem") then return end
   local modem = component.modem
   modem.open(PORT)
@@ -3756,6 +4370,11 @@ function R.demarrer()
 end
 
 function R.arreter()
+  if minuterieFond then
+    event.cancel(minuterieFond) minuterieFond = nil
+    event.ignore("shutdown", couperPompe)
+    couperPompe()
+  end
   if not minuterie then return end
   event.cancel(minuterie)
   event.ignore("modem_message", recevoir)
@@ -3868,27 +4487,135 @@ local M = {}
 local PLEIN = 4398046511104          -- capacité d'un E2PZ (réglage d'origine de Just Stargate)
 local dessins
 
+-- Just Stargate 4.11 ne donne à OpenComputers que « toggleSlots » : les chiffres sont lus
+-- par la Carte de débogueur, ou demandés à l'ordinateur qui en a une.
+local serialization = require("serialization")
+local SAVE = "/etc/e2pz.cfg"
+local pos, cherche, garde, lu = nil, nil, nil, -10
+local distant, recuLe, demandeLe, pause = nil, -100, -100, 0
+
+local function plat(v)                     -- enlève les enveloppes {type, value}
+  if type(v) ~= "table" then return v end
+  if type(v.type) == "number" and v.value ~= nil then return plat(v.value) end
+  local t = {}
+  for k,x in pairs(v) do t[k] = plat(x) end
+  return t
+end
+local function hubEn(w, x, y, z)
+  local ok, n = pcall(w.getTileNBT, x, y, z)
+  if not ok or type(n) ~= "table" then return nil end
+  n = plat(n)
+  if type(n) == "table" and n.itemStackHandler and n.energyStorage then return n end
+end
+local function position()
+  if pos then return pos end
+  local f = io.open(SAVE, "r")
+  if not f then return nil end
+  local ok, t = pcall(serialization.unserialize, f:read("*a"))
+  f:close()
+  if ok and type(t) == "table" and #t == 3 then pos = t end
+  return pos
+end
+function M.trouve() return position() ~= nil end
+-- cherche le hub autour de l'ordinateur puis autour des joueurs, quelques blocs à la fois
+function M.chercher(n)
+  if position() or not component.isAvailable("debug") or computer.uptime() < pause then return end
+  local d = component.debug
+  if not cherche then
+    local centres = {{math.floor(d.getX()), math.floor(d.getY()), math.floor(d.getZ())}}
+    pcall(function()
+      for _,nom in ipairs(d.getPlayers()) do
+        local x, y, z = d.getPlayer(nom).getPosition()
+        if x then centres[#centres+1] = {math.floor(x), math.floor(y), math.floor(z)} end
+      end
+    end)
+    local autour = {}
+    for x=-5,5 do for y=-3,3 do for z=-5,5 do autour[#autour+1] = {x, y, z, x*x+y*y+z*z} end end end
+    table.sort(autour, function(a, b) return a[4] < b[4] end)
+    local liste, vus = {}, {}
+    for _,c in ipairs(centres) do
+      for _,p in ipairs(autour) do
+        local q = {c[1]+p[1], c[2]+p[2], c[3]+p[3]}
+        local cle = table.concat(q, ",")
+        if not vus[cle] then vus[cle] = true liste[#liste+1] = q end
+      end
+    end
+    cherche = {i=0, liste=liste}
+  end
+  local w = d.getWorld()
+  for _=1,n do
+    cherche.i = cherche.i + 1
+    local p = cherche.liste[cherche.i]
+    if not p then cherche, pause = nil, computer.uptime() + 15 return end
+    local x, y, z = p[1], p[2], p[3]
+    if hubEn(w, x, y, z) then
+      pos, cherche = {x, y, z}, nil
+      local f = io.open(SAVE, "w")
+      if f then f:write(serialization.serialize(pos)) f:close() end
+      return
+    end
+  end
+end
+
+local function lireLocal()
+  local p = position()
+  if not p then return nil end
+  if computer.uptime() - lu < 0.9 then return garde end
+  lu = computer.uptime()
+  local n = hubEn(component.debug.getWorld(), p[1], p[2], p[3])
+  if not n then
+    garde, pos, cherche = nil, nil, nil
+    local f = io.open(SAVE, "w")
+    if f then f:write("") f:close() end
+    return nil
+  end
+  local mouvement = n.isAnimating == 1 or n.isAnimating == true
+  local haut = n.isSlidingUp == 1 or n.isSlidingUp == true
+  local e = {local_=true, mouvement=mouvement, haut=haut, engage=not mouvement and not haut, present={}, pct={}}
+  local items = {}
+  for _,it in pairs(n.itemStackHandler.Items or {}) do
+    if type(it) == "table" and tonumber(it.Slot) then items[math.floor(it.Slot)+1] = it end
+  end
+  local taille = 3
+  if tonumber(n.itemStackHandler.Size) then taille = math.floor(n.itemStackHandler.Size) end
+  e.taille = taille == 1 and 1 or 3
+  local total, nombre = 0, 0
+  for i=1,e.taille do
+    local it = items[i]
+    e.present[i] = it ~= nil
+    if it then
+      local q = tonumber(it.tag and (it.tag.longEnergy or it.tag.energy)) or 0
+      total, nombre = total + q, nombre + 1
+      e.pct[i] = math.max(0, math.min(100, math.floor(100*q/PLEIN + 0.5)))
+    end
+  end
+  e.total = nombre > 0 and total or nil
+  garde = e
+  return e
+end
+
+-- chiffres envoyés par l'ordinateur du hub
+function M.recu(paquet)
+  local ok, e = pcall(serialization.unserialize, paquet)
+  if ok and type(e) == "table" and type(e.present) == "table" and type(e.pct) == "table" then
+    e.local_, e.taille = nil, e.taille == 1 and 1 or 3
+    distant, recuLe = e, computer.uptime()
+  end
+end
+
 function M.disponible() return component.isAvailable("zpmhub") end
 
 function M.lire()
   if not M.disponible() then return nil end
-  local hub = component.zpmhub
-  local r = table.pack(pcall(hub.getSlotsState))
-  if not r[1] then return nil end
-  local e = {mouvement = r[2] == true, haut = r[3] == true, taille = tonumber(r[4]) or 3, present = {}, pct = {}}
-  for i=1,e.taille do e.present[i] = r[4+i] == true end
-  e.engage = not e.mouvement and not e.haut
-  if e.engage then
-    local v = table.pack(pcall(hub.getEnergyStored))
-    if v[1] and v[2] == true then
-      e.total = tonumber(v[3])
-      for i=1,e.taille do
-        local n = tonumber(v[3+i])
-        if n then e.pct[i] = math.max(0, math.min(100, math.floor(100*n/PLEIN + 0.5))) end
-      end
-    end
+  if component.isAvailable("debug") then return lireLocal() end
+  if component.isAvailable("modem") and computer.uptime() - demandeLe >= 2 then
+    demandeLe = computer.uptime()
+    local modem = component.modem
+    pcall(modem.open, 4210)
+    if modem.isWireless() then pcall(modem.setStrength, 400) end
+    pcall(modem.broadcast, 4210, "MOS1", "e2pzdemande")
   end
-  return e
+  if computer.uptime() - recuLe < 8 then return distant end
 end
 
 -- consommation : ce qui sort du hub, mesuré sur au moins une seconde de jeu
@@ -3962,7 +4689,7 @@ function M.dessiner(gpu, e)
   for y=3,39 do texte(41, y, "│", BLEU) texte(120, y, "│", BLEU) end
   texte(41, 40, "└"..string.rep("─", 78).."┘", BLEU)
   if not e then
-    centre(81, 20, "Hub d'E2PZ introuvable : vérifie le câble.", 0xFFB600)
+    centre(81, 20, "En attente des chiffres du PC du HUB…", 0xFFB600)
     return
   end
   texte(44, 2, e.taille == 1 and " SLOT E2PZ (TAU'RI) " or " HUB D'E2PZ DES ANCIENS ", 0x000000, BLEU)
@@ -5807,10 +6534,22 @@ local function choisirEcran()
   for a in component.list("screen") do liste[#liste+1] = a end
   if #liste < 2 then return end
   table.sort(liste)
+  for _,b in ipairs(liste) do if cfg.principal == b then attacher(b) return end end
   local f = io.open("/ags/ecran.cfg", "r")
   if f then
     local a = f:read("*a") f:close()
     for _,b in ipairs(liste) do if a == b then attacher(a) return end end
+  end
+  local avecClavier = {}                           -- un seul écran a un clavier : c'est lui
+  for _,a in ipairs(liste) do
+    local ok, k = pcall(component.invoke, a, "getKeyboards")
+    if ok and k and #k > 0 then avecClavier[#avecClavier+1] = a end
+  end
+  if #avecClavier == 1 then
+    attacher(avecClavier[1])
+    cfg.principal = avecClavier[1]
+    S.ecrire(cfg)
+    return
   end
   for i,a in ipairs(liste) do
     gpu.bind(a)
@@ -5828,6 +6567,8 @@ local function choisirEcran()
   end
   attacher(choisi or liste[1])
   if choisi then
+    cfg.principal = choisi
+    S.ecrire(cfg)
     filesystem.makeDirectory("/ags")
     local s = io.open("/ags/ecran.cfg", "w")
     if s then s:write(choisi) s:close() end
@@ -5873,11 +6614,11 @@ end
 ---------------------------------------------------------------- démarrage
 local function demarrage()
   math.randomseed(math.floor(computer.uptime()*1000))
-  local duree = 15
+  local duree = 5
   L.clear()
   L.fill(0, 0, 160, 50, 0x000000)
   braille(logo.LOGO, 0, 0, 0x000000)
-  L.ctext(0, 160, 32, L.spaced("MISTERART OS"), 0xFFFFFF, 0x000000)
+  L.ctext(0, 160, 32, L.spaced("MISTERART OS").."     v1.1", 0xFFFFFF, 0x000000)
   L.ctext(0, 160, 34, "système d'exploitation pour quelques mods", 0x66FF40, 0x000000)
   L.rect(52, 74, 56, 6, 0x787878) L.rect(53, 75, 54, 4, 0x000000)
   local start = computer.uptime()
@@ -5917,12 +6658,14 @@ local APPS = {
   {id="labo", nom="Laboratoire", chemin="/usr/misterart/labo.lua"},
   {id="compresseur", nom="Compresseur", chemin="/usr/misterart/compresseur.lua"},
   {id="e2pz", nom="E2PZ", chemin="/usr/misterart/e2pz_app.lua", besoin="zpmhub", manque="Aucun hub d'E2PZ relié à cet ordinateur."},
+  {id="reservoir", nom="Réservoir eau", chemin="/usr/misterart/reservoir_app.lua", besoin="debug", manque="Il faut la Carte de débogueur dans cet ordinateur."},
+  {id="ecrans", nom="Écrans", interne=true},
 }
 -- place du bouton cadenas dans chaque application (le réacteur la choisit selon son style)
-local CADENAS = {eclairage={x=120, y=0}, arc={x=120, y=0}, labo={x=135, y=0}, compresseur={x=135, y=0}, central={x=118, y=0}, e2pz={x=135, y=0}}
+local CADENAS = {eclairage={x=120, y=0}, arc={x=120, y=0}, labo={x=135, y=0}, compresseur={x=135, y=0}, central={x=118, y=0}, e2pz={x=135, y=0}, reservoir={x=135, y=0}}
 local DESCRIPTIONS = {central="Toute la base", porte="Just Stargate", eclairage="Lampes de la base", arc="Projecteurs",
   reacteur="Extreme Reactors", labo="Cultures et recherche", compresseur="Air comprimé",
-  e2pz="Centrale des Anciens"}
+  e2pz="Centrale des Anciens", reservoir="Eau et pompe", ecrans="Écrans en plus"}
 local running, menu, message = true, false, nil
 local selection, dernierClic = nil, 0       -- icône en surbrillance, heure du clic
 local cadenasVue = nil
@@ -5978,7 +6721,9 @@ local function reprendre(e)
   L.liberer()
   apresApplication(apps.reprendre(e))
 end
+local ouvrirEcrans
 local function lancer(app)
+  if app.interne then return ouvrirEcrans() end
   local e = apps.trouver(app.id)
   if e then return reprendre(e) end                   -- déjà ouverte, réduite dans la barre
   if app.besoin and not component.isAvailable(app.besoin) then message = app.manque return end
@@ -6019,7 +6764,7 @@ end
 ----------------- fenêtres
 local TITRES = {ordinateur="Ordinateur", peripheriques="Périphériques", installer="Installer une application",
   messages="Messages", rapport="Rapport de la base"}
-local TAILLE_F = {ordinateur={46, 34}, peripheriques={92, 43}, installer={96, 34}, messages={112, 40}, rapport={128, 38}}
+local TAILLE_F = {ordinateur={46, 34}, peripheriques={92, 43}, installer={114, 34}, messages={112, 40}, rapport={128, 38}}
 local conv, msgSaisie, msgErreur, page = "tous", "", nil, 0     -- messagerie et rapport
 local envoyerMessage
 local function rang(id) for i,f in ipairs(fenetres) do if f.id == id then return i end end end
@@ -6184,6 +6929,11 @@ CONTENU.peripheriques = function(f, x, y)
       L.text(cx+2, l, unicode.sub(v.nom..(v.n > 1 and ("  × "..v.n) or ""), 1, 40), 0x000000, GR2) l = l + 1
     end
   end
+  local ecrans = 0
+  for _ in component.list("screen") do ecrans = ecrans + 1 end
+  if ecrans >= 2 then
+    relief(x+f.w-30, y+f.h-5, 26, 1, GR2, false, 0x000000, "Régler les écrans ›", function() ouvrirEcrans() end)
+  end
   liste("DANS LA TOUR", dans, x+4)
   liste("BRANCHÉ À L'ORDINATEUR", hors, x+48)
   L.text(x+4, y+f.h-4, "Composants : "..total.."   (maximum 16 avec un processeur de niveau 3)", 0x000000, GR2)
@@ -6278,7 +7028,7 @@ end
 CONTENU.installer = function(f, x, y)
   L.fill(x+2, y+3, f.w-4, f.h-6, BLANC)
   for i,app in ipairs(APPS) do
-    local tx, ty = x + 4 + ((i-1)%4)*22, y + 3 + ((i-1)//4)*14
+    local tx, ty = x + 2 + ((i-1)%5)*22, y + 3 + ((i-1)//5)*14
     local ok = cfg.installees[app.id]
     icone.petite(app.id, tx+5, ty+1, BLANC)
     if ok then L.text(tx+19, ty+1, "✓", 0x009240, BLANC) end
@@ -6289,13 +7039,7 @@ CONTENU.installer = function(f, x, y)
       if not S.ecrire(cfg) then message = "Enregistrement impossible." end
     end)
   end
-  L.text(x+3, y+f.h-2, "✓ = déjà installée", 0x000000, GR2)
-  local sur = cfg.installees.parametres
-  relief(x+f.w-47, y+f.h-3, 44, 3, GR2, false, 0x000000,
-    sur and "Retirer le raccourci Paramètres" or "Ajouter le raccourci Paramètres", function()
-      cfg.installees.parametres = not sur or nil
-      if not S.ecrire(cfg) then message = "Enregistrement impossible." end
-    end)
+  L.text(x+3, y+f.h-2, "✓ = déjà installée (raccourci sur le bureau)", 0x000000, GR2)
 end
 
 local function dessinerFenetre(f, actif)
@@ -6330,9 +7074,6 @@ local function iconesBureau()
     {nom="Ordinateur", logo=true, action=function() ouvrirFenetre("ordinateur") end},
     {nom="Rapport", id="rapport", action=function() ouvrirFenetre("rapport") end},
   }
-  if cfg.installees.parametres then                 -- raccourci facultatif
-    liste[#liste+1] = {nom="Paramètres", id="parametres", action=function() ouvrirParametres() end}
-  end
   for _,app in ipairs(APPS) do
     if cfg.installees[app.id] then
       liste[#liste+1] = {nom=app.nom, id=app.id, action=function() lancer(app) end}
@@ -6541,12 +7282,17 @@ local DOSSIERS = {
   {nom="Bureau", mots="bureau heure jeu reelle decalage batterie"},
   {nom="Énergie et veille", mots="energie alerte bip batterie reserve detecteur mouvement reveil veille son ecran duree minutes animation essayer melodie bienvenue musique bip logo horloge etoiles code"},
   {nom="Système", mots="systeme nom base disque proprietes place mot passe utilisateur session securite verrouiller"},
-  {nom="Fils redstone", mots="fils fil redstone cable cables face cote eclairage lampes arc alerte porte compresseur"},
+  {nom="Fils redstone", mots="fils fil redstone cable cables face cote eclairage lampes arc alerte porte compresseur pompe reservoir"},
+  {nom="Écrans", mots="ecran ecrans moniteur affichage reservoir deuxieme grand"},
 }
 local function quitterParametres() vue = "bureau" edit = nil end
 local function enregistrer()
-  local ancien = S.lire().base
+  local avantTout = S.lire()
+  local ancien = avantTout.base
   if not S.ecrire(edit) then return false end
+  for a,v in pairs(edit.ecrans) do
+    if v ~= avantTout.ecrans[a] then pcall(function() require("misterart_ecrans").effacer(a) end) end
+  end
   cfg = S.lire()
   base.recharger()
   if cfg.base ~= ancien then       -- le nouveau nom passe sur les pupitres
@@ -6615,12 +7361,16 @@ local function symbole(i, cx, cy)
     disc(cx, cy, 6, 0x4B4B4B)
     for _,d in ipairs({{-7,-1}, {6,-1}, {-1,-7}, {-1,6}}) do rect(cx+d[1], cy+d[2], 2, 2, 0x4B4B4B) end
     disc(cx, cy, 2, 0xFFB600)
-  else rect(cx-9, cy-1, 18, 2, 0xFF2400) rect(cx-9, cy-5, 4, 10, 0x4B4B4B) rect(cx+5, cy-5, 4, 10, 0x4B4B4B) end
+  elseif i == 5 then rect(cx-9, cy-1, 18, 2, 0xFF2400) rect(cx-9, cy-5, 4, 10, 0x4B4B4B) rect(cx+5, cy-5, 4, 10, 0x4B4B4B)
+  else
+    rect(cx-9, cy-6, 13, 8, NOIR) rect(cx-8, cy-5, 11, 6, 0x66B6FF)
+    rect(cx-3, cy-1, 13, 8, NOIR) rect(cx-2, cy, 11, 6, 0x66B6FF)
+  end
 end
 local function dessinDossier(i, x, y)
-  L.rect(x+1, y, 8, 3, 0x996D00) L.rect(x+2, y+1, 6, 2, 0xFFB600)
-  L.rect(x, y+3, 22, 14, 0x996D00) L.rect(x+1, y+4, 20, 2, 0xFFDB80) L.rect(x+1, y+6, 20, 10, 0xFFB600)
-  symbole(i, x+11, y+11)
+  L.rect(x+1, y, 7, 3, 0x996D00) L.rect(x+2, y+1, 5, 2, 0xFFB600)
+  L.rect(x, y+3, 17, 13, 0x996D00) L.rect(x+1, y+4, 15, 2, 0xFFDB80) L.rect(x+1, y+6, 15, 9, 0xFFB600)
+  symbole(i, x+8, y+10)
 end
 
 local function txt(x, y, s, fg, bg) L.text(x, y, s, fg or NOIR, bg or BL) end
@@ -6790,8 +7540,8 @@ PAGES[5] = function()      -- fils redstone
   local function tester(genre, liste, cle)
     if not E.lancer(genre, liste, cle) then info = "Aucun bloc Redstone E/S relié à cet ordinateur" end
   end
-  for i,v in ipairs({{"Éclairage", "eclairage"}, {"Lampes arc", "arc"}, {"Alerte porte", "alerte"}}) do
-    local y = 11 + i*6
+  for i,v in ipairs({{"Éclairage", "eclairage"}, {"Lampes arc", "arc"}, {"Alerte porte", "alerte"}, {"Pompe", "pompe"}}) do
+    local y = 10 + i*5
     txt(24, y+1, v[1].." :")
     choix(66, y, 40, faces, edit.faces[v[2]], function(f) edit.faces[v[2]] = f end)
     local t = E.test
@@ -6803,6 +7553,23 @@ PAGES[5] = function()      -- fils redstone
   end
   btn(24, 35, 44, 3, "◎ Trouver l'avant", function() tester("avant", {3, 2, 4, 5}) end, 0xFFF0A0, NOIR)
   btn(74, 35, 44, 3, "▶ Tester les 6 côtés", function() tester("tour", {0, 1, 3, 2, 4, 5}) end)
+end
+
+PAGES[6] = function()      -- écrans en plus
+  local autres = {}
+  local ok, M = pcall(require, "misterart_ecrans")
+  if ok then autres = M.autres() end
+  txt(24, 12, "Choisis ce que chaque écran affiche, puis OK.")
+  txt(24, 16, "Écran principal :")
+  fiche(54, 16, "  Bureau Misterart OS (ne change pas)          ")
+  if #autres == 0 then txt(24, 22, "Aucun autre écran relié à cet ordinateur.", GS) return end
+  for i,a in ipairs(autres) do
+    if i > 4 then break end
+    local y = 15 + i*5
+    txt(24, y+1, "Écran "..(i+1).." :")
+    choix(54, y, 50, M.CHOIX, edit.ecrans[a] or "", function(v) edit.ecrans[a] = v ~= "" and v or nil end)
+    btn(108, y, 30, 3, "Montrer cet écran", function() M.montrer(a, i+1) end)
+  end
 end
 
 function E.fenetre()                        -- par-dessus la page pendant les deux tests guidés
@@ -6869,23 +7636,24 @@ local function parametres()
   L.fill(8, 2, 144, 3, titre)
   txt(11, 3, "Paramètres"..(dossier > 0 and "  >  "..DOSSIERS[dossier].nom or ""), BL, titre)
   btn(137, 2, 7, 3, "▁▁", function() vue, reglagesReduits = "bureau", true end, GC, NOIR)
-  btn(145, 2, 7, 3, "✕", quitterParametres, 0xC3C3C3, 0xD20000)
+  btn(145, 2, 7, 3, "×", quitterParametres, 0xC3C3C3, 0xD20000)
   if securite.actif() then
   end
   barreAdresse()
   L.fill(12, 10, 136, 31, BL)
   if dossier == 0 then
     for i,d in ipairs(DOSSIERS) do
-      local x, y = 17 + (i-1)*27, 14
-      dessinDossier(i, x, y*2)
-      L.ctext(x-2, 26, y+10, d.nom, NOIR, BL)
-      L.zone(x-2, y, 26, 11, function() aller(i) end)
+      local x, y = 16 + (i-1)*22, 15
+      dessinDossier(i, x+1, y*2)
+      L.ctext(x-1, 21, y+10, d.nom, NOIR, BL)
+      L.zone(x-1, y, 21, 11, function() aller(i) end)
     end
     txt(12, 44, info or "Cliquez sur un dossier pour l'ouvrir.", NOIR, GR)
   else
     PAGES[dossier]()
     btn(12, 43, 26, 3, "Par défaut", function()
-      local d = S.defaut() d.base, d.installees, d.avant = edit.base, edit.installees, edit.avant edit = d
+      local d = S.defaut() d.base, d.installees, d.avant = edit.base, edit.installees, edit.avant
+      d.principal, d.pc = edit.principal, edit.pc edit = d
       saisieMin, info = nil, "Valeurs par défaut : cliquez sur OK"
     end)
     btn(96, 43, 24, 3, "OK", function()
@@ -6900,7 +7668,7 @@ local function parametres()
     L.clear()
     L.zone(0, 0, 160, 50, function() deroule = nil end)
     if deroule.dossiers then
-      L.fill(68, 9, 34, 18, GS) L.fill(69, 9, 32, 17, FB)
+      L.fill(68, 9, 34, 21, GS) L.fill(69, 9, 32, 20, FB)
       for k,d in ipairs(DOSSIERS) do
         local y = 10 + (k-1)*3
         local f = k == dossier and 0xCCDBFF or FB
@@ -6923,7 +7691,7 @@ local function parametres()
   if props then
     L.clear()
     L.fill(39, 14, 82, 21, GR) L.fill(39, 14, 82, 3, titre) txt(42, 15, "Propriétés", BL, titre)
-    L.ctext(39, 82, 21, "Misterart OS v1.0", NV, GR)
+    L.ctext(39, 82, 21, "Misterart OS v1.1", NV, GR)
     L.ctext(39, 82, 24, "Créé et développé par LeMisterart assisté par IA Claude", NOIR, GR)
     btn(52, 29, 24, 3, "Modifier", function()
       props = false
@@ -7001,6 +7769,12 @@ local function touche(char, code)
     elseif code == 14 then saisie = unicode.sub(saisie, 1, unicode.len(saisie)-1)
     elseif char >= 32 and char ~= 127 and unicode.len(saisie) < (saisieCle == "pc" and 20 or 24) then saisie = saisie..unicode.char(char) end
   end
+end
+
+function ouvrirEcrans()
+  reglagesReduits = false
+  ouvrirParametres()
+  aller(6)
 end
 
 ---------------------------------------------------------------- boucle principale
@@ -7094,7 +7868,7 @@ gpu.setForeground(0xFFFFFF)
 gpu.setResolution(oldW, oldH)
 if term.setCursorBlink then term.setCursorBlink(true) end
 term.clear()
-if ok then print("Misterart OS v1.0 fermé. Tapez : misterart  pour revenir.")
+if ok then print("Misterart OS v1.1 fermé. Tapez : misterart  pour revenir.")
 else io.stderr:write(tostring(err).."\n") end
 --@@FIN
 --@@FICHIER /usr/misterart/eclairage.lua
@@ -8782,6 +9556,7 @@ local serialization = require("serialization")
 local SAVE = "/etc/labo.cfg"
 local W, H = 160, 50
 local gpu = component.gpu
+local G = require("misterart_graines")
 
 ---------------------------------------------------------------- dessin (mémoire d'écran, sans scintillement)
 local C, F, B = {}, {}, {}      -- caractère, couleur du texte, couleur du fond
@@ -8969,6 +9744,22 @@ local KEYS = {{"blé","ble"},{"wheat","ble"},{"carot","carotte"},{"carrot","caro
   {"citrouille","citrouille"},{"pumpkin","citrouille"},{"melon","melon"},{"pastèque","melon"},{"betterave","betterave"},{"beetroot","betterave"},
   {"canne","canne"},{"sugar","canne"}}
 local function drawPlant(name, cx, base, k)
+  local img = G.images[G.nom(name)]
+  if img then                                          -- vraie image du mod HarvestCraft
+    local w, h = #img.p[1], #img.p
+    local x0, y0 = cx - math.floor(w*k/2), base - h*k
+    for y=1,h do
+      for x=1,w do
+        local ch = img.p[y]:sub(x,x)
+        if ch ~= "." then
+          local i = ch:byte()
+          i = i >= 97 and i-96 or i >= 65 and i-38 or i+5   -- a-z, A-Z, 0-9
+          rect(x0+(x-1)*k, y0+(y-1)*k, k, k, img.c[i])
+        end
+      end
+    end
+    return
+  end
   local low = name:lower()
   for _,e in ipairs(KEYS) do if low:find(e[1], 1, true) then DRAW[e[2]](cx, base, k) return end end
   DRAW.fleur(cx, base, k)
@@ -9096,7 +9887,7 @@ local function analysing()
   ctext(0, W, 40, "SÉQUENÇAGE DE L'ADN EN COURS...", 0x00FFFF)
   fill(40, 42, 80, 2, 0x1E1E2D)
   fill(40, 42, math.floor(80*progress), 2, 0x00DBFF)
-  ctext(0, W, 45, seed.."  ·  "..math.floor(100*progress).." %", 0xFFFFFF)
+  ctext(0, W, 45, G.nom(seed).."  ·  "..math.floor(100*progress).." %", 0xFFFFFF)
 end
 
 local function result()
@@ -9116,7 +9907,7 @@ local function result()
     header("B I O - L A B O R A T O I R E", 0x99FFFF)
   end
   card(6, 5, 46, 38, color, bg)
-  ctext(6, 46, 7, upper(cut(seed, 40)), 0xFFFFFF, bg)
+  ctext(6, 46, 7, upper(cut(G.nom(plantName(seed)), 40)), 0xFFFFFF, bg)
   if perfect then
     for a=0,359,18 do
       for r=17,23 do pix(29+math.floor(r*math.cos(math.rad(a)+t)+0.5), 40+math.floor(r*math.sin(math.rad(a)+t)+0.5), 0x996D00) end
@@ -9156,7 +9947,7 @@ local function herbarium()
   header("H E R B I E R   D E   C O L L E C T I O N", 0xCC92FF)
   local names = {}
   for n in pairs(records) do names[#names+1] = n end
-  table.sort(names)
+  table.sort(names, function(a, b) return G.nom(a) < G.nom(b) end)
   local pages = math.max(1, math.ceil(#names/8))
   page = math.max(1, math.min(page, pages))
   for i=0,7 do
@@ -9166,7 +9957,7 @@ local function herbarium()
       local r = records[n]
       local _, color = rarity(r.total)
       card(x, y, 36, 17, color, 0x0F0F2D)
-      ctext(x, 36, y+2, upper(cut(n, 30)), 0xFFFFFF, 0x0F0F2D)
+      ctext(x, 36, y+2, upper(cut(G.nom(n), 30)), 0xFFFFFF, 0x0F0F2D)
       drawPlant(n, x+18, (y+11)*2, 1)
       ctext(x, 36, y+12, stars(r.total), 0xFFDB00, 0x0F0F2D)
       ctext(x, 36, y+14, "record "..r.total.."/30  ("..r.g.."/"..r.r.."/"..r.f..")", 0xC3C3C3, 0x0F0F2D)
@@ -9633,6 +10424,7 @@ local L = require("misterart_lib")
 local icone = require("misterart_icones")
 local base = require("misterart_base")
 local S = require("misterart_reglages")
+local G = require("misterart_graines")
 
 local gpu = component.gpu
 local PORT, PORT_ETAT, MARQUE = 4210, 4211, "MOS1"
@@ -9685,6 +10477,9 @@ local function recevoir(e)
       end
     end
   end
+  if e[8] == "labo" and type(t.eau) == "table" and type(t.eau.pct) == "number" then
+    d.eau = {pct=math.max(0, math.min(100, math.floor(t.eau.pct))), pompe=t.eau.pompe == true}
+  end
   if (e[8] == "eclairage" or e[8] == "arc") and type(t.pieces) == "table" then
     d.pieces = {}
     for i=1,16 do
@@ -9704,17 +10499,18 @@ local function recevoir(e)
   if e[8] == "labo" and type(t.labo) == "table" then
     local function note(v) return type(v) == "number" and v == v and math.max(0, math.min(10, math.floor(v))) or 0 end
     local l = t.labo
-    local o = {graine=texte(l.graine, 40), records={},
+    local o = {graine=G.nom(texte(l.graine, 40)), records={},
       pct=type(l.pct) == "number" and l.pct == l.pct and math.max(0, math.min(100, math.floor(l.pct))) or nil}
     if type(l.stats) == "table" then o.stats = {note(l.stats[1]), note(l.stats[2]), note(l.stats[3])} end
     if type(l.records) == "table" then
       for i=1,5 do
         local r = l.records[i]
         if type(r) == "table" and texte(r.nom, 1) then
-          o.records[#o.records+1] = {nom=texte(r.nom, 30), g=note(r.g), r=note(r.r), f=note(r.f)}
+          o.records[#o.records+1] = {nom=G.nom(texte(r.nom, 30)), g=note(r.g), r=note(r.r), f=note(r.f)}
         end
       end
     end
+    if d.info and d.info == texte(l.graine, 40) then d.info = o.graine end   -- nom en français
     d.labo = o
   end
   d.pct = type(t.pct) == "number" and t.pct or nil
@@ -9766,6 +10562,13 @@ local function tableau()
       local s = d and d.labo and d.labo.stats
       L.ctext(x+2, 34, s and y+8 or y+9, unicode.sub(d and d.info or "—", 1, 34), NOIR, BLANC)
       if s then L.ctext(x+2, 34, y+10, "Croissance "..s[1].."  Gain "..s[2].."  Force "..s[3], NAVY, BLANC) end
+      if m.id == "labo" and d and d.eau then
+        local faible = d.eau.pct < 5
+        L.fill(x+2, y+11, 34, 1, BLANC)
+        local n = math.floor(34*d.eau.pct/100 + 0.5)
+        if n > 0 then L.fill(x+2, y+11, n, 1, faible and 0x990000 or 0x006DFF) end
+        L.ctext(x, 38, y+12, "Eau : "..d.eau.pct.." %"..(d.eau.pompe and "  ● pompe" or ""), faible and 0x990000 or NOIR, CLAIR)
+      end
       if m.id == "hub" and d and d.pct then
         local faible = d.pct < seuil
         L.fill(x+2, y+11, 34, 1, BLANC)
@@ -9978,6 +10781,9 @@ local function labo(d)
   local l = d.labo
   L.fill(55, 11, 99, 17, BLANC)
   L.text(57, 12, "GRAINE EN COURS", FONCE, BLANC)
+  if d.eau then
+    L.text(110, 12, "Eau : "..d.eau.pct.." %"..(d.eau.pompe and "  ● pompe en marche" or ""), d.eau.pct < 5 and 0x990000 or NAVY, BLANC)
+  end
   L.text(57, 14, l.graine or "Aucune graine dans l'analyseur", NOIR, BLANC)
   if l.pct then
     L.text(57, 18, "Analyse : "..l.pct.." %", NAVY, BLANC)
@@ -10258,7 +11064,8 @@ local function dessiner()
   cadre(1, 29, 66, 15, "ÉNERGIE")
   cadre(68, 29, 91, 15, "CONSOMMATION DE LA DERNIÈRE MINUTE")
   if not e then
-    L.ctext(1, 66, 16, "Hub d'E2PZ introuvable : vérifie le câble.", 0xFFB600, NOIR)
+    L.ctext(1, 66, 16, component.isAvailable("debug") and "Recherche du hub… reste près de lui (1 à 2 minutes)" or "En attente des chiffres du PC du HUB…", 0xFFB600, NOIR)
+    if component.isAvailable("debug") then M.chercher(6) end
   else
     if e.taille == 3 then
       image(e.engage and dessins.hubOn or dessins.hubOff, 9, 6)
@@ -10316,6 +11123,133 @@ local ok, err = xpcall(function()
     local e = L.pull(0.5)
     if e[1] == "touch" then L.click(e[3], e[4])
     elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
+  end
+end, debug.traceback)
+gpu.setBackground(NOIR)
+gpu.setForeground(BLANC)
+gpu.setResolution(ancienL, ancienH)
+require("term").clear()
+if not ok then error(err, 0) end
+--@@FIN
+--@@FICHIER /usr/misterart/reservoir_app.lua
+-- Misterart OS : créé par LeMisterart et IA Claude
+-- Application « Réservoir eau » : niveau du réservoir et pompe.
+local component = require("component")
+local computer = require("computer")
+local unicode = require("unicode")
+local L = require("misterart_lib")
+local R = require("misterart_reservoir")
+local gpu = component.gpu
+
+local NOIR, BLANC, GRIS, CLAIR, VERT = 0x000000, 0xFFFFFF, 0x969696, 0xC3C3C3, 0x66FF40
+local running, message = true, nil
+local attente, joueur = nil, nil
+
+local function milliers(n)
+  local s = tostring(math.floor(n + 0.5))
+  return (s:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", ""))
+end
+local function grand(s) return (s:gsub("[%z\1-\127\194-\244][\128-\191]*", "%0 "):gsub(" $", "")) end
+
+-- si un seul écran en plus n'a pas encore de rôle, il montre le réservoir
+local function proposerEcran()
+  pcall(function()
+    local S = require("misterart_reglages")
+    local autres = require("misterart_ecrans").autres()
+    local cfg = S.lire()
+    if #autres == 1 and not next(cfg.ecrans) then cfg.ecrans[autres[1]] = "reservoir" S.ecrire(cfg) end
+  end)
+end
+
+local function jauge(e)
+  L.fill(8, 7, 40, 30, 0x787878)
+  L.fill(10, 8, 36, 28, 0x0F0F2D)
+  local n = e and math.floor(28*e.pct/100 + 0.5) or 0
+  if n > 0 then L.fill(10, 36-n, 36, n, 0x006DFF) end
+  local ys = 35 - math.floor(28*R.cfg.bas/100)
+  for x=10,45 do L.cell(x, ys, "─", 0xFF4940, ys >= 36-n and 0x006DFF or 0x0F0F2D) end
+  L.ctext(10, 36, 15, grand(e and (math.floor(e.pct + 0.5).." %") or "-- %"), BLANC, 15 >= 36-n and 0x006DFF or 0x0F0F2D)
+  if e then
+    L.ctext(0, 56, 38, milliers(e.mb).." / "..milliers(e.max).." mB", CLAIR, NOIR)
+    L.ctext(0, 56, 40, e.blocs.." blocs  •  "..e.etages.." étage"..(e.etages > 1 and "s" or ""), GRIS, NOIR)
+  elseif R.configure() then L.ctext(0, 56, 38, "Lecture du réservoir…", CLAIR, NOIR)
+  else L.ctext(0, 56, 38, "Clique sur CHERCHER, puis va près du réservoir.", 0xFFB600, NOIR) end
+end
+
+local function pompe()
+  L.fill(60, 7, 92, 30, 0x1E1E2D)
+  L.ctext(60, 92, 8, "L A   P O M P E", 0x99FFFF, 0x1E1E2D)
+  L.ctext(60, 92, 11, R.pompe and "● En marche" or "● À l'arrêt", R.pompe and VERT or CLAIR, 0x1E1E2D)
+  L.button(76, 13, 60, 3, "MODE AUTO : "..(R.auto and "OUI" or "NON"), R.auto and 0x009240 or 0x4B4B4B, BLANC, function() R.automatique() end)
+  L.button(76, 17, 29, 3, "MARCHE", 0x3349AA, BLANC, function() R.manuel(true) end)
+  L.button(107, 17, 29, 3, "ARRÊT", 0x662400, BLANC, function() R.manuel(false) end)
+  for i,v in ipairs({{"Démarre sous", "bas"}, {"S'arrête à", "haut"}}) do
+    local y = 17 + i*6
+    L.text(76, y, v[1], CLAIR, 0x1E1E2D)
+    L.button(76, y+1, 8, 3, "◄", 0x4B4B4B, BLANC, function() R.seuil(v[2], -5) end)
+    L.ctext(84, 44, y+2, R.cfg[v[2]].." %", BLANC, 0x1E1E2D)
+    L.button(128, y+1, 8, 3, "►", 0x4B4B4B, BLANC, function() R.seuil(v[2], 5) end)
+  end
+  L.ctext(60, 92, 35, "MARCHE ou ARRÊT coupe le mode AUTO", GRIS, 0x1E1E2D)
+end
+
+local function dessiner()
+  L.clear()
+  L.fill(0, 0, 160, 50, NOIR)
+  L.fill(0, 0, 160, 3, 0x0F2440)
+  L.ctext(0, 160, 1, "R É S E R V O I R   E A U", 0x99FFFF, 0x0F2440)
+  local e = R.etat
+  jauge(e)
+  pompe()
+  if e and e.pct < 5 then L.ctext(0, 160, 5, " ALERTE : le réservoir se vide ! ", BLANC, 0x990000) end
+  if attente then
+    local reste = math.max(0, math.ceil(attente - computer.uptime()))
+    L.fill(30, 18, 100, 9, 0x996D00)
+    L.ctext(30, 100, 20, "VA PRÈS DU RÉSERVOIR  (dessous ou à côté)", BLANC, 0x996D00)
+    L.ctext(30, 100, 22, "Recherche dans "..reste.." secondes, puis un bip", BLANC, 0x996D00)
+    L.button(66, 24, 28, 1, "Annuler", 0xC3C3C3, NOIR, function() attente = nil end)
+  end
+  if message then L.ctext(0, 160, 43, message, 0xFFB600, NOIR) end
+  L.button(40, 45, 36, 3, "CHERCHER", 0x009240, BLANC, function()
+    if not R.carte() then message = "Carte de débogueur absente." return end
+    message, attente = nil, computer.uptime() + 30
+  end)
+  L.button(84, 45, 36, 3, "◄ RETOUR", 0x6649C0, BLANC, function() running = false end)
+  L.ctext(0, 160, 49, "Créé et développé par LeMisterart assisté par IA Claude", 0x787878, NOIR)
+  L.flush()
+end
+
+local function chercher()
+  attente = nil
+  local dernier = 0
+  local ok, n = R.chercher(joueur, function(texte)
+    if computer.uptime() - dernier >= 0.5 then
+      dernier = computer.uptime()
+      L.fill(30, 18, 100, 9, 0x006D80)
+      L.ctext(30, 100, 22, texte, BLANC, 0x006D80)
+      L.flush()
+      L.pull(0)
+    end
+  end)
+  computer.beep(ok and 1000 or 300, 0.5)
+  if ok then message = "Réservoir trouvé : "..n.." blocs. Le niveau s'affiche dans un instant." proposerEcran()
+  else message = n end
+end
+
+if gpu.maxResolution() < 160 then
+  io.stderr:write("Il faut une carte graphique et un écran de niveau 3.\n")
+  return
+end
+local ancienL, ancienH = gpu.getResolution()
+gpu.setResolution(160, 50)
+L.invalidate()
+local ok, err = xpcall(function()
+  while running do
+    dessiner()
+    local e = L.pull(0.5)
+    if e[1] == "touch" then joueur = e[6] L.click(e[3], e[4])
+    elseif e[1] == "interrupted" or e[1] == "misterart_fermer" then running = false end
+    if attente and computer.uptime() >= attente then chercher() end
   end
 end, debug.traceback)
 gpu.setBackground(NOIR)
