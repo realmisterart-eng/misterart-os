@@ -18,7 +18,7 @@ end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
 for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 540750 - dejaLa) + 30*1024
+local besoin = math.max(0, 552067 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -3342,8 +3342,7 @@ local function commanderLampes(k, action)
   local b = reglagesLampes(k)
   R[k.attente] = R[k.attente] or {}
   for i,on in pairs(changes) do b.on[i] = on R[k.attente][i] = on end
-  local f = io.open(k.fichier, "w")
-  if f then f:write(serialization.serialize(b)) f:close() end
+  R.ecrireLampes(k.app, b)             -- enregistre et prévient les autres ordinateurs
   if R[k.ouverte] then return end      -- l'application envoie elle-même le signal
   local values = {}
   for i=1,16 do values[i-1] = b.on[i] and k.signal or k.repos end
@@ -3361,6 +3360,107 @@ local function lampes(k)
         and not component.isAvailable("stargate") and require("misterart_reglages").lire().installees[k.app] == true
     end,
   }
+end
+
+---------------------------------------------------------------- liste commune des lumières
+-- Tous les ordinateurs des lampes partagent les mêmes noms et le même état. Chaque case garde
+-- l'heure de son dernier changement (ts : état, nts : nom) : la plus récente l'emporte.
+local LAMPES = {eclairage=ECLAIRAGE, arc=ARC}
+R.version = {}                           -- avance quand la liste change d'ailleurs : l'application relit
+
+local function horloge()
+  local f = io.open("/tmp/.heure_lumieres", "w")
+  if f then f:write("") f:close() end
+  local ok, t = pcall(function() return require("filesystem").lastModified("/tmp/.heure_lumieres") end)
+  return ok and type(t) == "number" and t or 0
+end
+
+local function listeComplete(k)
+  local b = reglagesLampes(k)
+  b.ts, b.nts = {}, {}
+  local f = io.open(k.fichier, "r")
+  if f then
+    local ok, v = pcall(serialization.unserialize, f:read("*a"))
+    f:close()
+    if ok and type(v) == "table" then
+      for i=1,16 do
+        b.ts[i] = type(v.ts) == "table" and tonumber(v.ts[i]) or nil
+        b.nts[i] = type(v.nts) == "table" and tonumber(v.nts[i]) or nil
+      end
+    end
+  end
+  for i=1,16 do b.ts[i], b.nts[i] = b.ts[i] or 0, b.nts[i] or 0 end
+  return b
+end
+
+local function ecrireListe(k, b)
+  local f = io.open(k.fichier, "w")
+  if f then f:write(serialization.serialize(b)) f:close() end
+end
+
+local function diffuserListe(id, destinataire)
+  if not component.isAvailable("modem") or not LAMPES[id] then return end
+  local b = listeComplete(LAMPES[id])
+  local paquet = serialization.serialize({names=b.names, on=b.on, ts=b.ts, nts=b.nts})
+  if destinataire then pcall(component.modem.send, destinataire, PORT, MARQUE, "lumieres", id, paquet)
+  else pcall(component.modem.broadcast, PORT, MARQUE, "lumieres", id, paquet) end
+end
+
+-- changement fait sur CET ordinateur (application, ordre du central, minuteur)
+function R.ecrireLampes(id, cfg)
+  local k = LAMPES[id]
+  local b, t, change = listeComplete(k), horloge(), false
+  for i=1,16 do
+    if cfg.on[i] ~= b.on[i] then b.on[i], b.ts[i], change = cfg.on[i], math.max(t, b.ts[i]+1), true end
+    if cfg.names[i] ~= b.names[i] then b.names[i], b.nts[i], change = cfg.names[i], math.max(t, b.nts[i]+1), true end
+  end
+  b.base = cfg.base
+  ecrireListe(k, b)
+  if change then diffuserListe(id) end
+end
+
+local function appliquerListe(k, b)
+  if R[k.ouverte] or not component.redstone.setBundledOutput then return end
+  local f = io.open("/etc/misterart_blague", "r")
+  if f then f:close() return end
+  local values = {}
+  for i=1,16 do values[i-1] = b.on[i] and k.signal or k.repos end
+  local reglages = require("misterart_reglages")
+  reglages.envoyer(component.redstone, reglages.lire().faces[k.app], values)
+end
+
+-- liste reçue d'un autre ordinateur
+local function fusionner(id, paquet, emetteur)
+  local k = LAMPES[id]
+  local ok, d = pcall(serialization.unserialize, paquet)
+  if not ok or type(d) ~= "table" or type(d.on) ~= "table" or type(d.names) ~= "table"
+    or type(d.ts) ~= "table" or type(d.nts) ~= "table" then return end
+  local b, change, enAvance = listeComplete(k), false, false
+  for i=1,16 do
+    local on, t = d.on[i], tonumber(d.ts[i]) or 0
+    if type(on) == "boolean" then
+      -- jamais daté : c'est la lampe qui reçoit vraiment un signal qui compte
+      if t > b.ts[i] or (t == 0 and b.ts[i] == 0 and on ~= k.defaut and b.on[i] == k.defaut) then
+        if on ~= b.on[i] or t ~= b.ts[i] then b.on[i], b.ts[i], change = on, t, true end
+      elseif b.ts[i] > t or (t == 0 and on == k.defaut and b.on[i] ~= k.defaut) then enAvance = true end
+    end
+    local nom, nt = d.names[i], tonumber(d.nts[i]) or 0
+    if type(nom) == "string" and nom ~= "" then
+      nom = require("unicode").sub((nom:gsub("%c", " ")), 1, 16)
+      local defaut = k.nom..i
+      -- jamais daté : un nom que tu as choisi l'emporte sur le nom d'origine
+      if nt > b.nts[i] or (nt == 0 and b.nts[i] == 0 and nom ~= b.names[i] and nom ~= defaut
+          and (b.names[i] == defaut or nom > b.names[i])) then
+        if nom ~= b.names[i] or nt ~= b.nts[i] then b.names[i], b.nts[i], change = nom, nt, true end
+      elseif b.nts[i] > nt or (nt == 0 and nom ~= b.names[i]) then enAvance = true end
+    end
+  end
+  if change then
+    ecrireListe(k, b)
+    R.version[id] = (R.version[id] or 0) + 1
+    pcall(appliquerListe, k, b)
+  end
+  if enAvance then diffuserListe(id, emetteur) end
 end
 
 ---------------------------------------------------------------- compresseur
@@ -3486,6 +3586,62 @@ local function commanderHub(action)
   if e and not e.mouvement and ((action == "engager" and not e.engage) or (action == "desengager" and e.engage)) then M.basculer() end
 end
 
+---------------------------------------------------------------- laboratoire (consultation seulement)
+local function nomPlante(s)
+  for _,p in ipairs({"^Graines de ", "^Graine de ", "^Graines d'", "^Graine d'", "^Graines ", "^Graine ", " Seeds$", " Seed$"}) do s = s:gsub(p, "") end
+  return s
+end
+
+local function analyseur(nom)
+  local ok, a, b, c = pcall(component.agricraft_peripheral[nom])
+  if ok then return a, b, c end
+end
+
+local function records()
+  local liste = {}
+  local f = io.open("/etc/labo.cfg", "r")
+  if not f then return liste end
+  local ok, t = pcall(serialization.unserialize, f:read("*a"))
+  f:close()
+  if ok and type(t) == "table" then
+    for nom,r in pairs(t) do
+      if type(r) == "table" and tonumber(r.total) then
+        liste[#liste+1] = {nom=tostring(nom), total=r.total, g=r.g, r=r.r, f=r.f}
+      end
+    end
+  end
+  table.sort(liste, function(a, b) if a.total == b.total then return a.nom < b.nom end return a.total > b.total end)
+  while #liste > 5 do table.remove(liste) end
+  return liste
+end
+
+local function etatLabo()
+  local etatApp, graine, pct, stats = "attente", nil, nil, nil
+  if R.labo then                                   -- application ouverte : c'est elle qui sait
+    etatApp, graine, pct, stats = R.labo.state, R.labo.seed, R.labo.pct, R.labo.stats
+  else
+    local s = analyseur("getSpecimen")
+    if type(s) == "string" and s ~= "" and s ~= "Air" and not s:find("air.name", 1, true) then
+      graine = s
+      if analyseur("isAnalyzed") then
+        local g, r, f = analyseur("getSpecimenStats")
+        etatApp, stats = "resultat", {tonumber(g) or 0, tonumber(r) or 0, tonumber(f) or 0}
+      else etatApp = "graine" end
+    end
+  end
+  local t = {actions={}, valeurs={}, labo={records=records()}}
+  if graine then t.labo.graine = nomPlante(graine) end
+  if etatApp == "analyse" then
+    t.etat, t.niveau, t.info = "Analyse "..(pct or 0).." %", "arret", t.labo.graine
+    t.labo.pct = pct or 0
+  elseif etatApp == "resultat" and stats then
+    t.etat, t.niveau, t.info, t.labo.stats = "Analyse terminée", "ok", t.labo.graine, {stats[1], stats[2], stats[3]}
+  elseif etatApp == "echec" then t.etat, t.niveau, t.info = "Analyse ratée", "alerte", "Retirer puis remettre la graine"
+  elseif etatApp == "graine" then t.etat, t.niveau, t.info = "Graine déposée", "arret", "Ouvrir l'appli Laboratoire"
+  else t.etat, t.niveau, t.info = "En attente", "eteint", "Aucune graine" end
+  return t
+end
+
 ---------------------------------------------------------------- envoi et réception
 local MACHINES = {
   reacteur = {composant="br_reactor", etat=etatReacteur,
@@ -3493,6 +3649,7 @@ local MACHINES = {
   porte = {composant="stargate", etat=etatPorte, commander=commanderPorte},
   eclairage = lampes(ECLAIRAGE),
   arc = lampes(ARC),
+  labo = {composant="agricraft_peripheral", etat=etatLabo, commander=function() end},
   compresseur = {etat=etatComp, commander=commanderComp, presente=presenteComp},
   hub = {composant="zpmhub", etat=etatHub, commander=commanderHub},
 }
@@ -3534,6 +3691,10 @@ local function recevoir(_, _, emetteur, port, _, marque, genre, id, action)
   if port ~= PORT or marque ~= MARQUE then return end
   if genre == "blague" then if R.surBlague then R.surBlague() end return end
   if genre == "maj" then if R.surMaj then R.surMaj(emetteur) end return end
+  if genre == "lumieres" then
+    if LAMPES[id] and type(action) == "string" and presente(MACHINES[id]) then pcall(fusionner, id, action, emetteur) end
+    return
+  end
   if genre ~= "ordre" then return end
   local m = MACHINES[id]
   if m and presente(m) then
@@ -3575,6 +3736,13 @@ end
 function R.couper() pcall(couperComp) end
 
 -- démarre dès qu'il y a une carte réseau : la machine peut être installée ensuite
+local listeEnvoyee = -100
+local function rappelerListes()
+  if computer.uptime() - listeEnvoyee < 10 then return end
+  listeEnvoyee = computer.uptime()
+  for id in pairs(LAMPES) do if presente(MACHINES[id]) then diffuserListe(id) end end
+end
+
 function R.demarrer()
   if minuterie or not component.isAvailable("modem") then return end
   local modem = component.modem
@@ -3584,7 +3752,7 @@ function R.demarrer()
   event.listen("shutdown", couperComp)
   for _,n in ipairs(SIGNAUX) do event.listen(n, changement) end
   surveillance = event.timer(0.5, function() pcall(reglerComp) end, math.huge)
-  minuterie = event.timer(2, function() pcall(envoyer) end, math.huge)
+  minuterie = event.timer(2, function() pcall(envoyer) pcall(rappelerListes) end, math.huge)
 end
 
 function R.arreter()
@@ -7053,6 +7221,8 @@ local function load()
   end
 end
 local function save()
+  local reseau = package.loaded.misterart_reseau
+  if reseau and reseau.ecrireLampes then reseau.ecrireLampes("eclairage", cfg) return end   -- liste commune
   local f = io.open(SAVE, "w")
   if f then f:write(serialization.serialize(cfg)) f:close() end
 end
@@ -7362,8 +7532,20 @@ local function tick()
 end
 
 local lastRead = -10
+local vueListe = nil
+local function suivreListe()                  -- un autre ordinateur a changé la liste commune
+  local reseau = package.loaded.misterart_reseau
+  local v = reseau and reseau.version and reseau.version.eclairage
+  if v == vueListe then return end
+  vueListe = v
+  local avant = {}
+  for i=1,16 do avant[i] = cfg.on[i] end
+  load()
+  for i=1,16 do if cfg.on[i] ~= avant[i] then timers[i] = nil end end
+end
 local function main()
   while running do
+    suivreListe()
     if computer.uptime() - lastRead >= 1 then lastRead = computer.uptime() readReactor() end
     local reseau = package.loaded.misterart_reseau
     if reseau and reseau.lumiere then            -- ordre du Centre de contrôle
@@ -7374,6 +7556,7 @@ local function main()
     apply()
     draw()
     local e = require("misterart_lib").pull(0.25)
+    suivreListe()
     if e[1] == "touch" then
       local x, y = e[3]-1, e[4]-1
       for _,b in ipairs(buttons) do
@@ -7522,6 +7705,8 @@ local function load()
   end
 end
 local function save()
+  local reseau = package.loaded.misterart_reseau
+  if reseau and reseau.ecrireLampes then reseau.ecrireLampes("arc", cfg) return end   -- liste commune
   local f = io.open(SAVE, "w")
   if f then f:write(serialization.serialize(cfg)) f:close() end
 end
@@ -7847,8 +8032,20 @@ local function tick()
 end
 
 local lastRead = -10
+local vueListe = nil
+local function suivreListe()                  -- un autre ordinateur a changé la liste commune
+  local reseau = package.loaded.misterart_reseau
+  local v = reseau and reseau.version and reseau.version.arc
+  if v == vueListe then return end
+  vueListe = v
+  local avant = {}
+  for i=1,16 do avant[i] = cfg.on[i] end
+  load()
+  for i=1,16 do if cfg.on[i] ~= avant[i] then timers[i] = nil end end
+end
 local function main()
   while running do
+    suivreListe()
     if computer.uptime() - lastRead >= 1 then lastRead = computer.uptime() readReactor() end
     local reseau = package.loaded.misterart_reseau
     if reseau and reseau.arc then                -- ordre du Centre de contrôle
@@ -7859,6 +8056,7 @@ local function main()
     apply()
     draw()
     local e = require("misterart_lib").pull(0.25)
+    suivreListe()
     if e[1] == "touch" then
       local x, y = e[3]-1, e[4]-1
       for _,b in ipairs(buttons) do
@@ -9013,6 +9211,11 @@ local function main()
       lastWatch = computer.uptime()
       watch()
     end
+    local reseau = package.loaded.misterart_reseau
+    if reseau then                               -- pour le Centre de contrôle
+      reseau.labo = {state=state, seed=state ~= "attente" and seed or nil, stats=stats,
+        pct=state == "analyse" and math.floor(100*math.min(0.99, (computer.uptime()-started)/5)) or nil}
+    end
     draw()
     local e = require("misterart_lib").pull(0.2)
     if e[1] == "touch" then
@@ -9025,6 +9228,7 @@ local function main()
 end
 
 local ok, err = xpcall(main, debug.traceback)
+if package.loaded.misterart_reseau then package.loaded.misterart_reseau.labo = nil end
 gpu.setBackground(0x000000)
 gpu.setForeground(0xFFFFFF)
 gpu.setResolution(oldW, oldH)
@@ -9497,6 +9701,22 @@ local function recevoir(e)
     v.auto, v.fond = c.auto == true, c.fond == true
     if v.pression and v.volume and v.arret and v.arret > 0 and v.relance and v.maxi then d.comp = v end
   end
+  if e[8] == "labo" and type(t.labo) == "table" then
+    local function note(v) return type(v) == "number" and v == v and math.max(0, math.min(10, math.floor(v))) or 0 end
+    local l = t.labo
+    local o = {graine=texte(l.graine, 40), records={},
+      pct=type(l.pct) == "number" and l.pct == l.pct and math.max(0, math.min(100, math.floor(l.pct))) or nil}
+    if type(l.stats) == "table" then o.stats = {note(l.stats[1]), note(l.stats[2]), note(l.stats[3])} end
+    if type(l.records) == "table" then
+      for i=1,5 do
+        local r = l.records[i]
+        if type(r) == "table" and texte(r.nom, 1) then
+          o.records[#o.records+1] = {nom=texte(r.nom, 30), g=note(r.g), r=note(r.r), f=note(r.f)}
+        end
+      end
+    end
+    d.labo = o
+  end
   d.pct = type(t.pct) == "number" and t.pct or nil
   recu[e[8]] = d
 end
@@ -9543,7 +9763,9 @@ local function tableau()
       L.text(x+15, y+2, m.nom, NOIR, CLAIR)
       L.text(x+15, y+4, unicode.sub("● "..nom, 1, 22), couleur, CLAIR)
       L.fill(x+2, y+8, 34, 3, BLANC)
-      L.ctext(x+2, 34, y+9, unicode.sub(d and d.info or "—", 1, 34), NOIR, BLANC)
+      local s = d and d.labo and d.labo.stats
+      L.ctext(x+2, 34, s and y+8 or y+9, unicode.sub(d and d.info or "—", 1, 34), NOIR, BLANC)
+      if s then L.ctext(x+2, 34, y+10, "Croissance "..s[1].."  Gain "..s[2].."  Force "..s[3], NAVY, BLANC) end
       if m.id == "hub" and d and d.pct then
         local faible = d.pct < seuil
         L.fill(x+2, y+11, 34, 1, BLANC)
@@ -9751,6 +9973,36 @@ local function chaufferie(d, couleur, nom)
   bouton(130, c.fond and "STOP REMPLIR" or "REMPLIR À FOND", 0x3349AA, "fond", "Remplir à fond")
 end
 
+-- laboratoire : on regarde seulement, rien ne se commande d'ici
+local function labo(d)
+  local l = d.labo
+  L.fill(55, 11, 99, 17, BLANC)
+  L.text(57, 12, "GRAINE EN COURS", FONCE, BLANC)
+  L.text(57, 14, l.graine or "Aucune graine dans l'analyseur", NOIR, BLANC)
+  if l.pct then
+    L.text(57, 18, "Analyse : "..l.pct.." %", NAVY, BLANC)
+    L.fill(57, 20, 95, 2, GR)
+    local n = math.floor(95*l.pct/100 + 0.5)
+    if n > 0 then L.fill(57, 20, n, 2, NAVY) end
+  elseif l.stats then
+    for i,v in ipairs({{"Croissance", 0x009240}, {"Gain", 0x996D00}, {"Force", 0x990000}}) do
+      local y = 14 + i*3
+      L.text(57, y, v[1], NOIR, BLANC)
+      for k=1,10 do L.fill(72 + k*6, y, 5, 2, k <= l.stats[i] and v[2] or GR) end
+      L.text(145, y, l.stats[i].." / 10", NOIR, BLANC)
+    end
+  end
+  L.fill(55, 29, 99, 12, BLANC)
+  L.text(57, 29, "MEILLEURS RECORDS", FONCE, BLANC)
+  L.text(110, 29, "Croissance", FONCE, BLANC) L.text(128, 29, "Gain", FONCE, BLANC) L.text(140, 29, "Force", FONCE, BLANC)
+  if #l.records == 0 then L.text(57, 32, "Aucun record pour le moment", NOIR, BLANC) end
+  for i,r in ipairs(l.records) do
+    local y = 29 + i*2
+    L.text(57, y, r.nom, NOIR, BLANC)
+    L.text(114, y, tostring(r.g), NOIR, BLANC) L.text(129, y, tostring(r.r), NOIR, BLANC) L.text(142, y, tostring(r.f), NOIR, BLANC)
+  end
+end
+
 local function detail()
   L.fill(3, 4, 46, 42, BLANC)
   for i,m in ipairs(MACHINES) do
@@ -9769,7 +10021,9 @@ local function detail()
   icone.petite(m.id == "hub" and "e2pz" or m.id, 56, 5, CLAIR)
   L.text(71, 6, m.nom, NOIR, CLAIR)
   L.text(71, 8, "● "..nom, couleur, CLAIR)
-  if d and d.comp then
+  if d and d.labo then
+    labo(d)
+  elseif d and d.comp then
     chaufferie(d, couleur, nom)
   elseif d and d.pieces and m.id == "arc" then
     disjoncteurs(d)
