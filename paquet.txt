@@ -4346,8 +4346,8 @@ function M.installer()
   if not f then return end
   f:close()
   local programme = loadfile(FICHIER)
+  os.remove(FICHIER)        -- effacé AVANT de le lancer : jamais d'installation en boucle
   if programme then pcall(programme, "auto") end   -- redémarre si tout va bien
-  os.remove(FICHIER)
 end
 
 -- après le redémarrage : ce qu'il faut répondre au central (une seule fois)
