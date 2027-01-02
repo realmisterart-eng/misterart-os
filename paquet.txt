@@ -540,8 +540,16 @@ local function sortie(on)
   for cote=0,5 do pcall(component.redstone.setOutput, cote, on and 15 or 0) end
   return true
 end
+-- Un écran d'OpenComputers qui reçoit un signal de redstone change d'état : il s'éteint.
+-- On le rallume donc juste après avoir ouvert la porte.
+local rallumage = 0
+local function rallumer()
+  for a in component.list("screen") do pcall(component.invoke, a, "turnOn") end
+end
 function M.ouvrir()
   if not sortie(true) then return false end
+  rallumer()
+  rallumage = computer.uptime() + 3
   M.total = M.duree()
   M.jusqua = computer.uptime() + M.total
   return true
@@ -551,7 +559,10 @@ function M.fermer()
   sortie(false)
 end
 function M.reste() return M.jusqua and math.max(0, math.ceil(M.jusqua - computer.uptime())) or nil end
-function M.suivre() if M.jusqua and computer.uptime() >= M.jusqua then M.fermer() end end
+function M.suivre()
+  if computer.uptime() < rallumage then rallumer() end
+  if M.jusqua and computer.uptime() >= M.jusqua then M.fermer() end
+end
 
 ---------------------------------------------------------------- machines de Galacticraft
 local function appel(nom, methode, ...)
