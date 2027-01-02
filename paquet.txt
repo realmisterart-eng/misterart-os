@@ -567,17 +567,38 @@ local function cuve(t)
   if max <= 0 then return nil end
   return {q=q, max=max, pct=math.max(0, math.min(100, math.floor(100*q/max + 0.5)))}
 end
-function M.chargeur()
-  if not component.isAvailable("fuel_loader") then return nil end
-  return {marche=appel("fuel_loader", "isEnabled") == true, plein=appel("fuel_loader", "isLoading") == true,
-    cuve=cuve(appel("fuel_loader", "getFuelTank"))}
+-- Chaque question posée à une machine fait attendre l'ordinateur un instant : on garde les réponses
+-- en mémoire et on n'interroge qu'une machine à la fois, toutes les quelques secondes.
+local LIRE = {
+  fuel_loader = function()
+    return {marche=appel("fuel_loader", "isEnabled") == true, plein=appel("fuel_loader", "isLoading") == true,
+      cuve=cuve(appel("fuel_loader", "getFuelTank"))}
+  end,
+  refinery = function()
+    return {marche=appel("refinery", "isEnabled") == true, petrole=cuve(appel("refinery", "getOilTank")),
+      carburant=cuve(appel("refinery", "getFuelTank"))}
+  end,
+}
+local memo, lu = {}, {}
+local function etat(nom)
+  if not component.isAvailable(nom) then memo[nom] = nil return nil end
+  if not memo[nom] then memo[nom], lu[nom] = LIRE[nom](), computer.uptime() end
+  return memo[nom]
 end
-function M.raffinerie()
-  if not component.isAvailable("refinery") then return nil end
-  return {marche=appel("refinery", "isEnabled") == true, petrole=cuve(appel("refinery", "getOilTank")),
-    carburant=cuve(appel("refinery", "getFuelTank"))}
+function M.chargeur() return etat("fuel_loader") end
+function M.raffinerie() return etat("refinery") end
+function M.actualiser()
+  local choisi, age = nil, 3
+  for nom in pairs(LIRE) do
+    local a = computer.uptime() - (lu[nom] or -100)
+    if memo[nom] and a >= age then choisi, age = nom, a end
+  end
+  if choisi and component.isAvailable(choisi) then memo[choisi], lu[choisi] = LIRE[choisi](), computer.uptime() end
 end
-function M.commander(nom, on) appel(nom, "setEnabled", on) end
+function M.commander(nom, on)
+  appel(nom, "setEnabled", on)
+  if memo[nom] then memo[nom].marche = on lu[nom] = computer.uptime() - 2 end   -- à vérifier bientôt
+end
 
 ---------------------------------------------------------------- petits écrans : à distribuer au premier lancement
 function M.proposerEcrans()
@@ -595,6 +616,7 @@ end
 ---------------------------------------------------------------- travail de fond
 local function fond()
   pcall(M.suivre)
+  pcall(M.actualiser)
   pcall(function()
     if next(S.lire().ecrans) then require("misterart_ecrans").rafraichir() end
   end)
@@ -609,7 +631,7 @@ local minuterie
 function M.demarrer()
   if minuterie or not S.lire().installees.spacem then return end
   M.fermer()                                -- à l'allumage, la porte est toujours fermée
-  minuterie = event.timer(0.5, fond, math.huge)
+  minuterie = event.timer(1, fond, math.huge)
   event.listen("touch", toucher)
   event.listen("shutdown", couper)
 end
@@ -893,12 +915,16 @@ S.defaut = function()
     pc="", seuil=10, veille=5, anim="E", son=true, bip=true, avant=3, detecteur=true, installees={}, ecrans={}, principal="",
     faces={eclairage=2, arc=5, alerte=1, compresseur=4, pompe=3}}
 end
+local contenu = nil
 function S.lire()
   local cfg = S.defaut()
-  local f = io.open(CHEMIN, "r")
-  if not f then return cfg end
-  local ok, t = pcall(serialization.unserialize, f:read("*a"))
-  f:close()
+  if not contenu then                       -- le disque est lent : lu une seule fois
+    local f = io.open(CHEMIN, "r")
+    if not f then return cfg end
+    contenu = f:read("*a")
+    f:close()
+  end
+  local ok, t = pcall(serialization.unserialize, contenu)
   if ok and type(t) == "table" then
     for k,v in pairs(t) do
       if k == "faces" and type(v) == "table" then for a,b in pairs(v) do cfg.faces[a] = b end
@@ -910,7 +936,8 @@ end
 function S.ecrire(cfg)
   local f = io.open(CHEMIN, "w")
   if not f then return false end
-  f:write(serialization.serialize(cfg)) f:close()
+  contenu = serialization.serialize(cfg)
+  f:write(contenu) f:close()
   return true
 end
 -- envoie les 16 fils sur la face choisie (-1 = toutes)
