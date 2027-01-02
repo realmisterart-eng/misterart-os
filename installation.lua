@@ -18,7 +18,7 @@ end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
 for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_graines.lua", "/usr/lib/misterart_reservoir.lua", "/usr/lib/misterart_ecrans.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/usr/misterart/reservoir_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 612165 - dejaLa) + 30*1024
+local besoin = math.max(0, 612161 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -4399,7 +4399,7 @@ local computer = require("computer")
 local serialization = require("serialization")
 
 local M = {}
-M.URL = "https://raw.githubusercontent.com/realmisterart-eng/misterart-os/main/installation.lua"
+M.URL = "https://raw.githubusercontent.com/realmisterart-eng/misterart-os/main/leger.lua"
 local FICHIER, ATTENTE = "/home/installation.lua", "/home/installation.tmp"
 local MARQUE = "/etc/misterart_maj"                -- ce qu'il faut annoncer après le redémarrage
 
@@ -4426,7 +4426,7 @@ local function telecharger()
       fin = (fin..morceau):sub(-32)
     end
     f:close()
-    assert(taille > 100000 and fin:match("%]==%]%s*$"), "fichier incomplet")
+    assert(taille > 2000 and fin:match("%-%-@@LEGER%s*$"), "fichier incomplet")
   end)
   if ok then
     os.remove(FICHIER)

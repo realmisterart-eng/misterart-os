@@ -7,5 +7,5 @@ Le logiciel de la porte des étoiles part du programme d'**Augur ShicKla**
 
 ## Installation (carte internet nécessaire)
 
-    wget -f https://raw.githubusercontent.com/realmisterart-eng/misterart-os/main/installation.lua installation.lua
-    installation
+    wget -f https://raw.githubusercontent.com/realmisterart-eng/misterart-os/main/leger.lua leger.lua
+    leger
