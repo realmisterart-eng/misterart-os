@@ -18,7 +18,7 @@ end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
 for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_graines.lua", "/usr/lib/misterart_reservoir.lua", "/usr/lib/misterart_ecrans.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/usr/misterart/reservoir_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 611837 - dejaLa) + 30*1024
+local besoin = math.max(0, 612680 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -3816,7 +3816,10 @@ local function porte(nom, ...)
   if ok then return a, b end
 end
 
+local dernierePorte
 local function etatPorte()
+  -- pendant une composition, on ne questionne pas la porte : cela la ralentirait
+  if _G.misterartCompose and dernierePorte then return dernierePorte end
   local statut, sortant = porte("getGateStatus")
   if not statut then return {etat="Ne répond pas", niveau="alerte", info="Vérifier le câble"} end
   local e = ETATS[statut] or {"Au repos", "ok"}
@@ -3838,6 +3841,7 @@ local function etatPorte()
     local part = math.max(0, math.min(1, a/b))
     t.valeurs[#t.valeurs+1] = {nom="Énergie de la porte", texte=math.floor(100*part + 0.5).." %", part=part}
   end
+  dernierePorte = t
   return t
 end
 
@@ -12520,8 +12524,19 @@ end
 ChildThread.statusThread = thread.create(function()
   local status, err = xpcall(function()
     while HadNoError do
-      displaySystemStatus()
-      os.sleep(0.05)
+      _G.misterartCompose = ComputerDialingInterlocked or nil
+      -- pendant une composition, on interroge la porte le moins possible : chaque question
+      -- bloque l'ordinateur et retarde la réponse « chevron enclenché »
+      if ComputerDialingInterlocked and GateType == "UN" then
+        gateRingDisplay.animate()
+        os.sleep(0.05)
+      elseif ComputerDialingInterlocked then
+        gateRingDisplay.status()
+        os.sleep(0.8)
+      else
+        displaySystemStatus()
+        os.sleep(0.05)
+      end
     end
   end, debug.traceback)
   if err ~= nil then ErrorMessage = err end
@@ -15609,8 +15624,9 @@ local status, err = xpcall(function()
       end, debug.traceback)
       if err ~= nil then ErrorMessage = err end
       HadNoError = status
-      pcall(function() IrisType = sg.getIrisType() end)
-      if IrisType == nil or IrisType == "NULL" then
+      if not ComputerDialingInterlocked then pcall(function() IrisType = sg.getIrisType() end) end
+      if ComputerDialingInterlocked then             -- rien à changer pendant la composition
+      elseif IrisType == nil or IrisType == "NULL" then
         IrisToggleButton:hide()
       else
         local labelString = nil
@@ -15629,7 +15645,7 @@ local status, err = xpcall(function()
         end
       end
       freeMemoryPercent = tostring(math.floor((computer.freeMemory()/computer.totalMemory())*100)).."%"
-      os.sleep(0.1)          -- traite TOUS les signaux en attente (clics, réseau), pas un seul par tour
+      os.sleep(ComputerDialingInterlocked and 0.5 or 0.1)   -- traite TOUS les signaux en attente (clics, réseau), pas un seul par tour
     end
   end)
 
