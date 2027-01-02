@@ -18,7 +18,7 @@ end
 local disque = component.proxy(computer.getBootAddress())
 local dejaLa = 0                          -- les fichiers remplacés libèrent leur place
 for _, c in ipairs({"/usr/lib/misterart_lib.lua", "/usr/lib/misterart_graines.lua", "/usr/lib/misterart_reservoir.lua", "/usr/lib/misterart_ecrans.lua", "/usr/lib/misterart_reglages.lua", "/usr/lib/misterart_icones.lua", "/usr/lib/misterart_logo.lua", "/usr/lib/misterart_veille.lua", "/usr/lib/misterart_veille_dessins.lua", "/usr/lib/misterart_securite.lua", "/usr/lib/misterart_blague.lua", "/usr/lib/misterart_reseau.lua", "/usr/lib/misterart_maj.lua", "/usr/lib/misterart_e2pz.lua", "/usr/lib/misterart_e2pz_dessins.lua", "/usr/lib/misterart_base.lua", "/usr/lib/misterart_apps.lua", "/usr/bin/misterart.lua", "/usr/misterart/eclairage.lua", "/usr/misterart/arc.lua", "/usr/misterart/reacteur.lua", "/usr/misterart/labo.lua", "/usr/misterart/compresseur.lua", "/usr/misterart/central.lua", "/usr/misterart/e2pz_app.lua", "/usr/misterart/reservoir_app.lua", "/ags/SG_Dialer_SGC.lua"}) do dejaLa = dejaLa + (filesystem.size and filesystem.size(c) or 0) end
-local besoin = math.max(0, 612539 - dejaLa) + 30*1024
+local besoin = math.max(0, 614196 - dejaLa) + 30*1024
 if disque.spaceTotal() - disque.spaceUsed() < besoin then
   return stop("Pas assez de place sur le disque dur (il manque de la place : "..math.ceil(besoin/1024).." Ko à libérer, ou un disque de niveau supérieur).")
 end
@@ -3305,21 +3305,24 @@ function V.alerteE2PZ(pct, seuil)
 end
 
 ---------------------------------------------------------------- boutons « — » et « × » sur les applications
-local REDUIRE, FERMER = {x=151}, {x=156}           -- 4 colonnes sur 2 lignes chacun, en haut à droite
-local function boutonFenetre(x)
-  bloc(x, 0, 4, 2, GR)
-  txt(x, 0, "▏", BL, GR) txt(x, 1, "▏", BL, GR)
-  txt(x+3, 0, "▕", 0x4B4B4B, GR) txt(x+3, 1, "▕", 0x4B4B4B, GR)
+local REDUIRE, FERMER = {x=152}, {x=156}           -- 3 colonnes sur la 2e ligne : un espace reste au-dessus
+local function boutonFenetre(x, signe, couleur)
+  local g, u = gpu(), require("unicode")
+  local function fond(col)                          -- la couleur du bandeau autour du bouton
+    if not g.get then return NOIR end
+    local ok, _, _, bg = pcall(g.get, col+1, 2)
+    return ok and bg or NOIR
+  end
+  txt(x, 1, u.char(0x2800+190), couleur, fond(x))   -- bords arrondis
+  txt(x+1, 1, signe, BL, couleur)
+  txt(x+2, 1, u.char(0x2800+119), couleur, fond(x+2))
 end
 local function dessinerReduire()
   local g = gpu()
   local fg, fp, bg, bp
   if g.getForeground then fg, fp = g.getForeground() bg, bp = g.getBackground() end
-  boutonFenetre(REDUIRE.x)
-  txt(REDUIRE.x+1, 1, "▄▄", NOIR, GR)
-  boutonFenetre(FERMER.x)
-  txt(FERMER.x+1, 0, "╲╱", 0xD20000, GR)
-  txt(FERMER.x+1, 1, "╱╲", 0xD20000, GR)
+  boutonFenetre(REDUIRE.x, "▬", 0x245EDB)
+  boutonFenetre(FERMER.x, "╳", 0xD9482B)
   if fg then g.setForeground(fg, fp) g.setBackground(bg, bp) end
 end
 
@@ -3444,7 +3447,7 @@ local function traiter(s)
   if V.mode == nil and apps and apps.co and not V.cachee then      -- une application est à l'écran
     if nom == "touch" and monEcran(s) and s[4]-1 < 2 and s[3]-1 >= REDUIRE.x then
       if s[3]-1 >= FERMER.x then computer.pushSignal("misterart_fermer")   -- comme l'ancien « Quitter »
-      elseif s[3]-1 < REDUIRE.x+4 then apps.reduire = true end
+      elseif s[3]-1 < REDUIRE.x+3 then apps.reduire = true end
       return true
     end
     if computer.uptime() - dernierReduire >= 0.4 then
@@ -10958,13 +10961,13 @@ local function dessiner()
   L.clear()
   L.fill(0, 0, 160, 50, FOND)
   L.fill(0, 2, 160, 45, GR)
-  L.fill(0, 0, 160, 2, NAVY)
+  L.fill(0, 0, 160, 3, NAVY)
   L.text(3, 0, "Centre de contrôle — MA BASE", BLANC, NAVY)
   -- « — » et « × » sont dessinés par misterart_securite
   if base.parti() then
-    L.button(126, 0, 22, 2, "◄ Je rentre", 0xFFF0A0, NOIR, function() base.rentrer() note = "Tout est rallumé" end)
+    L.button(126, 0, 22, 3, "◄ Je rentre", 0xFFF0A0, NOIR, function() base.rentrer() note = "Tout est rallumé" end)
   else
-    L.button(126, 0, 22, 2, "Je pars ►", 0xFFF0A0, NOIR, function() choixTemps = base.restant() and "compte" or {min=1, sec=0} end)
+    L.button(126, 0, 22, 3, "Je pars ►", 0xFFF0A0, NOIR, function() choixTemps = base.restant() and "compte" or {min=1, sec=0} end)
   end
   if vue == "liste" then ordinateurs()
   elseif vue == "tableau" then
@@ -11485,6 +11488,13 @@ local IrisMetaType = nil
 local DatabaseWriteTimer = nil
 local IrisSettings = {IDC = nil, AutoCloseIris = true, ModemIDCPort = nil}
 local IDC = nil
+-- AUTO : bouclier actif au repos et sur appel entrant, coupé quand notre vortex est ouvert
+IrisSettings.regler = function(ferme)
+  pcall(function()
+    local etat = sg.getIrisState()
+    if (ferme and etat == "OPENED") or (not ferme and etat == "CLOSED") then sg.toggleIris() end
+  end)
+end
 local ModemIDCPort = nil
 local IrisDurability = ""
 local OutgoingIDC = nil
@@ -12977,11 +12987,9 @@ function glyphListWindow.initialize(glyphType)
   self.glyphsHeight = #self.glyphs
   self.height = 4+self.glyphsHeight
   buttons.glyphResetButton.xPos = self.xPos-self.width
-  gpu.set(self.xPos, self.yPos, "╓")
-  gpu.fill(self.xPos+1, self.yPos, self.width-2, 1, "─")
-  gpu.set(self.xPos+self.width-1, self.yPos, "╖")
-  gpu.set(self.xPos, self.yPos+1, "║")
-  gpu.set(self.xPos+self.width-1, self.yPos+1, "║")
+  gpu.set(self.xPos, self.yPos+1, "╓")
+  gpu.fill(self.xPos+1, self.yPos+1, self.width-2, 1, "─")
+  gpu.set(self.xPos+self.width-1, self.yPos+1, "╖")
   gpu.set(self.xPos, self.yPos+2, "╠")
   gpu.fill(self.xPos+1, self.yPos+2, self.width-2, 1, "═")
   gpu.set(self.xPos+self.width-1, self.yPos+2, "╣")
@@ -14969,9 +14977,7 @@ local EventListeners = {
       if ComputerDialingInterlocked then
         IncomingWormholeAbortDialing()
       end
-      if IDC ~= nil and IrisSettings.AutoCloseIris == true and sg.getIrisState() == "OPENED" then
-        sg.toggleIris()
-      end
+      if IrisSettings.AutoCloseIris == true then IrisSettings.regler(true) end
       if HasRedstone then
         redstone.setOutput(sides[RS_Settings.WormholeOpenSide], 15)
       end
@@ -15025,6 +15031,7 @@ local EventListeners = {
           -- dialerAdrEntryMode = false
         -- end)
       -- end
+      if isInitiating and IrisSettings.AutoCloseIris then IrisSettings.regler(false) end
       if isInitiating and OutgoingIDC ~= nil then
         event.timer(1.5, function()
           alert("Envoi du code",1)
@@ -15063,9 +15070,7 @@ local EventListeners = {
   end),
 
   stargate_wormhole_closed_fully = event.listen("stargate_wormhole_closed_fully", function(_, _, caller, isInitiating)
-    if sg.getIrisState() == "CLOSED" then
-      sg.toggleIris()
-    end
+    if IrisSettings.AutoCloseIris then IrisSettings.regler(true) end   -- MANUEL : on ne touche à rien
     OutgoingWormhole = false
     if GateType == "UN" then
       gateRingDisplay.UNreset()
@@ -15271,7 +15276,7 @@ local EventListeners = {
     displayInfoCenter()
     CloseGateButton:display()
     displaySystemStatus()
-    if IrisType ~= nil and IrisType ~= "NULL" then IrisToggleButton:display() end
+    if IrisType ~= nil and IrisType ~= "NULL" then IrisToggleButton:display() IrisSettings.montrer() end
     if sg.dialedAddress ~= nil and sg.dialedAddress ~= "[]" then
       glyphListWindow.showAddress()
       for i in ipairs(DialedAddress) do gateRingDisplay.dialedChevrons(i, true) end
@@ -15402,7 +15407,7 @@ end)
 HelpButton = Button.new(11, 41, 0, 0, "Aide", function()
   HelpWindow.toggle()
 end)
-CloseGateButton = Button.new(18, 41, 0, 3, "Fermer la porte", function()
+CloseGateButton = Button.new(18, 41, 0, 3, "Fermer", function()
   local s,f = sg.disengageGate()
   if f == "stargate_failure_wrong_end" then
     alert("IMPOSSIBLE DE FERMER UN VORTEX ENTRANT", 2)
@@ -15410,9 +15415,16 @@ CloseGateButton = Button.new(18, 41, 0, 3, "Fermer la porte", function()
     alert("LA PORTE N'EST PAS OUVERTE", 1)
   end
 end)
-IrisToggleButton = Button.new(36, 41, 0, 0, " ", function()
+IrisToggleButton = Button.new(27, 41, 0, 0, " ", function()
   if isAuthorized(User, AdminOnlySettings.ToggleIris) then
     sg.toggleIris()
+  end
+end)
+IrisSettings.bouton = Button.new(38, 41, 0, 0, "AUTO", function()
+  if isAuthorized(User, AdminOnlySettings.ToggleIris) then
+    IrisSettings.AutoCloseIris = not IrisSettings.AutoCloseIris
+    writeConfig()
+    IrisSettings.montrer()
   end
 end)
 -- IDCButton = Button.new(126, 41, 0, 0, "IDC", function()
@@ -15426,6 +15438,17 @@ buttons.e2pzButton = Button.new(100, 2, 0, 3, "E2PZ", function() E2pz.ouvrir() e
 buttons.lockButton = Button.new(86, 2, 0, 3, "Verrouiller", function()
   package.loaded.misterart_securite.verrouiller()
 end)
+
+IrisSettings.montrer = function()
+  local b = IrisSettings.bouton
+  if b.visible then b:hide() end
+  b.label, b.width = IrisSettings.AutoCloseIris and "AUTO" or "MANUEL", 1
+  gpu.setForeground(0x000000)
+  gpu.setBackground(IrisSettings.AutoCloseIris and 0x00DB00 or 0xFFDB00)
+  b:display()
+  gpu.setForeground(0xFFFFFF)
+  gpu.setBackground(0x000000)
+end
 
 function updateButtons()
   if Accueil.actif then return end
@@ -15629,7 +15652,16 @@ local status, err = xpcall(function()
       if ComputerDialingInterlocked then             -- rien à changer pendant la composition
       elseif IrisType == nil or IrisType == "NULL" then
         IrisToggleButton:hide()
+        IrisSettings.bouton:hide()
       else
+        -- au démarrage, ou quand on repasse en AUTO : on met le bouclier dans le bon état
+        if IrisSettings.AutoCloseIris ~= IrisSettings.vu and GateStatusString then
+          if IrisSettings.AutoCloseIris then IrisSettings.regler(not (GateStatusString == "open" and GateStatusBool)) end
+          IrisSettings.vu = IrisSettings.AutoCloseIris
+        end
+        if not IrisSettings.bouton.visible or IrisSettings.bouton.label ~= (IrisSettings.AutoCloseIris and "AUTO" or "MANUEL") then
+          IrisSettings.montrer()
+        end
         local labelString = nil
         if IrisType == "SHIELD" then
           labelString = "Bouclier"
